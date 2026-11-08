@@ -128,11 +128,11 @@ export const MessageRow = memo(function MessageRow({
                 {reported
                   ? action(
                       'check',
-                      `Withdraw report for Sakha reply: ${m.text.slice(0, 60)}`,
+                      `Withdraw report for Sakha reply: ${plain.slice(0, 60)}`,
                       () => actions.current.withdraw(m.id),
                       true,
                     )
-                  : action('flag', `Report Sakha reply: ${m.text.slice(0, 60)}`, () =>
+                  : action('flag', `Report Sakha reply: ${plain.slice(0, 60)}`, () =>
                       actions.current.report(m.id),
                     )}
               </View>

@@ -12,7 +12,13 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from pa_sakha_core.chat import keep_exchange, keep_spoken, read_for_memory, take_turn
+from pa_sakha_core.chat import (
+    MessageContent,
+    keep_exchange,
+    keep_spoken,
+    read_for_memory,
+    take_turn,
+)
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.events import read_event_text
 from pa_sakha_core.db.keyring import Keyring
@@ -212,3 +218,32 @@ async def test_a_stretch_of_talk_keeps_what_was_said_in_passing_and_acts_on_noth
         assert made == ["note"]
         assert (await db.get_one(Item, bill)).status == "open"
         assert await db.scalar(select(func.count()).select_from(Fact)) == 1
+
+
+async def test_a_message_whose_turn_has_not_answered_waits_for_the_next_stretch(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """Held for a busy model, a message's late turn may store its facts after the stretch is
+    read; read first, the same fact came back twice, worded otherwise, as a conflict."""
+    user = await create_account(sessions, keyring)
+    said = "I moved to Lalitpur last month and I work at the bank in Patan now."
+    asked = uuid7()
+    async with user_session(sessions, user) as db:
+        sealed = await Sealer(db, keyring, user).seal("messages", asked, MessageContent(text=said))
+        db.add(Message(id=asked, user_id=user, role="user", content=sealed, to_read=True))
+    assert await keep_spoken(sessions, keyring, user, KTM, source=CHAT) is None
+    async with user_session(sessions, user) as db:
+        assert (await db.get_one(Message, asked)).to_read  # still waits
+        reply = uuid7()
+        content = MessageContent(text="Noted.")
+        sealed = await Sealer(db, keyring, user).seal("messages", reply, content)
+        db.add(
+            Message(
+                id=reply, user_id=user, role="assistant", kind="chat:late", content=sealed,
+                turn_id=asked,
+            )
+        )  # fmt: skip
+    capture = await keep_spoken(sessions, keyring, user, KTM, source=CHAT)
+    assert capture is not None
+    async with user_session(sessions, user) as db:
+        assert await read_event_text(db, keyring, capture) == said

@@ -265,6 +265,19 @@ def local_due(value: str | None, zone: ZoneInfo) -> tuple[datetime | None, bool]
     return moment.astimezone(UTC), False
 
 
+# An all-day item's reminder rings on the morning of its day: its `due_at` is local midnight,
+# and a reminder there woke the person or rang unseen in the night.
+ALL_DAY_REMINDER = time(8, 0)
+
+
+def remind_for(due_at: datetime | None, all_day: bool, zone: ZoneInfo) -> datetime | None:
+    """When an item due then rings: at its time, or at `ALL_DAY_REMINDER` on its day."""
+    if due_at is None or not all_day:
+        return due_at
+    day = due_at.astimezone(zone).date()
+    return datetime.combine(day, ALL_DAY_REMINDER, zone).astimezone(UTC)
+
+
 def summary(result: Result) -> str:
     """The short acknowledgement after sorting, for example "Got it: 2 tasks, 1 reminder."."""
     if result.status != "done":
@@ -303,13 +316,19 @@ async def _write(
     """Insert the record, or overwrite a held or failed one when a replay finishes. False
     when the capture was already sorted, and that record is left as it is."""
     values = {"status": status, "reason": reason, "timezone": timezone, **(counts or {})}
-    insert = pg_insert(Extraction).values(event_id=event_id, user_id=user_id, **values)
+    failed = int(status == "failed")
+    insert = pg_insert(Extraction).values(
+        event_id=event_id, user_id=user_id, failures=failed, **values
+    )
     written = await session.scalar(
         insert.on_conflict_do_update(
             index_elements=[Extraction.event_id],
             set_={
                 **{key: insert.excluded[key] for key in (*values, *COUNTS)},
+                # Every write is a try, which numbers the replay's workflow ids; only a
+                # failure counts towards giving the capture up (migration 0076).
                 "attempts": Extraction.attempts + 1,
+                "failures": Extraction.failures + failed,
                 "finished_at": func.now(),
             },
             where=Extraction.status.in_(REPLAYABLE),
@@ -329,7 +348,7 @@ async def record_status(
 
 @dataclass(frozen=True)
 class Replayable:
-    """A held or failed extraction, as `replayable_extractions()` returns it: no content."""
+    """A held or failed extraction, as `extractions_to_replay()` returns it: no content."""
 
     user_id: UUID
     event_id: UUID
@@ -338,12 +357,13 @@ class Replayable:
     attempts: int
     finished_at: datetime
     timezone: str | None
+    failures: int
 
 
 async def replayable(sessions: async_sessionmaker[AsyncSession]) -> list[Replayable]:
     """Held and failed extractions across users, oldest first (a SECURITY DEFINER lookup)."""
     async with sessions() as session:
-        rows = await session.execute(sql("SELECT * FROM replayable_extractions()"))
+        rows = await session.execute(sql("SELECT * FROM extractions_to_replay()"))
         return [Replayable(*row) for row in rows]
 
 
@@ -353,7 +373,7 @@ def due_for_replay(row: Replayable, now: datetime, can_route: Callable[[bool], b
     if row.timezone is None:
         return False
     if row.status == "failed":
-        return row.attempts < MAX_FAILED_ATTEMPTS and now - row.finished_at >= RETRY_FAILED_AFTER
+        return row.failures < MAX_FAILED_ATTEMPTS and now - row.finished_at >= RETRY_FAILED_AFTER
     match row.reason:
         case "budget":  # budgets reset at the UTC day boundary
             return row.finished_at.astimezone(UTC).date() < now.astimezone(UTC).date()
@@ -486,6 +506,8 @@ async def said_in_chat(
     for entry in entries:
         args = (await sealer.open(_Called, "audit_log", entry.id, entry.content)).args
         names = [str(args.get("subject") or ""), *map(str, args.get("subject_aliases") or [])]
+        # As `remember_fact` reads its subject: "I" and "user" are the person, filed as SELF.
+        names = [SELF if n.strip().lower() in ("me", "i", "user") else n for n in names]
         for name in names:
             stored.add((normalize(name), normalize(str(args.get("predicate") or ""))))
     facts = [
@@ -676,7 +698,7 @@ def sort_output(
         direction: Direction | None = None,
     ) -> Draft:  # fmt: skip
         due_at, all_day = local_due(due, zone)
-        remind_at = due_at if remind else None
+        remind_at = remind_for(due_at, all_day, zone) if remind else None
         return Draft(kind, content, due_at, all_day, remind_at, direction)
 
     spans = planted(text)
@@ -886,7 +908,10 @@ async def _apply(
         item = open_items[move.index][0]
         if item.kind == "note":  # listed to be retired, never dated
             continue
-        remind_at = move.due_at if item.remind_at is not None else None  # the reminder moves too
+        # The reminder moves too.
+        remind_at = (
+            remind_for(move.due_at, move.all_day, zone) if item.remind_at is not None else None
+        )
         changed = await session.scalar(
             update(Item)
             .where(Item.id == item.id, Item.status == "open")

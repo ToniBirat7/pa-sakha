@@ -109,7 +109,7 @@ Four read-only reviews ran that day; each finding below was read in the code (an
 
 ## Review of 2026-11-09, night: sign-in, rights, captures and rituals, clients
 
-Four more read-only reviews ran that night, on sign-in and the API's surface, the person's rights (export, deletion, key rotation, restore), captures and the daily rituals, and the web and phone apps.
+Four more read-only reviews ran that night, on sign-in and the API's surface, the person's rights (export, deletion, key rotation, restore), captures and the daily rituals, and the web and phone apps: 41 findings, each read in the code before it was fixed.
 A crash run of 30 people (`crash_run.py --people 30`) found nothing lost and nothing done twice before the fixes began.
 
 | # | What | State |
@@ -122,3 +122,36 @@ A crash run of 30 people (`crash_run.py --people 30`) found nothing lost and not
 | N6 | Every `/v1/voice/*` route took 11 MB bodies, JSON included | done: only the routes that take a file |
 | N7 | A socket opened while the sign-in provider's keys could not be read raised instead of closing | done: closed with 1013 |
 | N8 | Key rotation never finished for anyone with a message, since most messages have no `heard` and `_opens` tried to open the empty column | done |
+| N9 | A calendar disconnected was not noted for a restore, and revoking at Google is best effort, so a restored token could open it again | done: noted as `connection` and deleted again by `replay_items` |
+| N10 | Deleting an account left the Google grant and its push channel alive | done: `calendar.let_go` before `erase`, best effort within ten seconds |
+| N11 | Forgetting a fact keeps the values it replaced, sealed, in the export and "why", and no screen lists them | open: the founder's (Q-85) |
+| N12 | The export left out documents, rituals, tasks, plans, questions, approvals and actions, the calendar's copy, notes to the team, reports and settings | open: the next batch |
+| N13 | A capture was given up after busy, busy, failed: `attempts` counts holds too | done: `failures` (migration 0076) through `extractions_to_replay()`; `replayable_extractions()` stays for the code before it until a later migration drops it |
+| N14 | The restore drill replayed against the blob store in service and could delete what the service still holds | done: `drill.ReadOnly` |
+| N15 | All-day reminders rang at local midnight | done: 08:00 on the day (`extract.remind_for`); migration 0077 moves the ones still to come |
+| N16 | Backups were pruned only by `backup`, a backup 30 days old was kept, and daily-use.md restored over the database in service and unpacked old blobs over the records of later deletions | done: pruned on `start` and `drill` too, the thirtieth day goes, and the doc follows after-a-restore.md |
+| N17 | Two deletions of one account wrote one record, and the one that failed could delete the other's | done: a record per attempt (`erased/<id>.<attempt>`) |
+| N18 | Dropping a deleted account's notes lists everyone's, and a failure there answered 500 for a deletion that happened | done: the failure is logged and the rest runs; the listing itself is open, as a per-person key for notes |
+| N19 | A night's consolidation that failed was not tried again that night (one id for the night) | done: the retry slot, as rituals have |
+| N20 | Area filing could stall for good on an oldest batch the model kept leaving empty | done: what a failed answer placed is filed, its empty ones wait |
+| N21 | Connecting the calendar again kept the old push channel, whose token went with the old vault | done: cleared, and the next sync opens a new one |
+| N22 | Two syncs at once could put back an older state of an event | done: an answer whose sync token moved meanwhile is dropped |
+| N23 | A stretch was read into memory before the turn that answers it (a held message, a queued task), so its facts came twice | done: only answered messages, or ones older than two hours, are read; the front's own answers name their message |
+| N24 | Chat's and Talk's stretch waits read each other's words under their own source | open: needs a per-message source and changes how the two waits meet |
+| N25 | A fact a turn stored about "I" or "user" was stored again from the stretch | done |
+| N26 | A reply holding a mail link with a broken escape threw on every drawing of the conversation, in both apps | done: decoded safely, and a reply that cannot be read shows its words as one paragraph |
+| N27 | The phone's Read aloud of a stored reply that read the calendar went to the cloud voice, which trains | done: `MessageOut.provider_data` (old replies fall back on their taint) and the device's voice |
+| N28 | The phone sent what it kept offline only from Today, and gave up after 35 minutes | done: from Home on launch and on coming back, one sending at a time, no giving up while open |
+| N29 | A refresh answered 502 or 429 sent the phone to the sign-in screen | done: only a 401 signs out |
+| N30 | Signing out after the access token expired never reached the API | done: through `authed` |
+| N31 | Ending Talk or leaving the chat while the microphone opened left it open | done: each opening has its number (phone and web) |
+| N32 | The chat's day line gave an all-day event's midnight as the first time | done |
+| N33 | `withinLimit` replaced the caller's abort signal, so a stopped voice still ran and metered | done |
+| N34 | One failed look left "Sakha is unreachable" under a working conversation | done: the next look that works takes it back (only its own) |
+| N35 | A refused file or link was said behind the open sheet, and a second tap on Keep kept it twice | done |
+| N36 | A second tap during dictation, or leaving the chat, left the microphone recording | done |
+| N37 | The Report and Withdraw labels read the reply's markdown marks | done; the outbox's size in SecureStore not taken: expo-secure-store 57 sets no limit |
+| N38 | The extraction prompt dates "now" in the Gregorian calendar alone, so a Bikram Sambat date is converted from the model's memory | open, trial: a prompt change |
+| N39 | A plan queued twice left a "held" task row the person sees | done |
+| N40 | An answer after midnight to the evening's check-in did not count as answering it | done: yesterday's, made within twelve hours |
+| N41 | Speech and voice timings have no per-person rate limit while the beta's caps are off | open: matters only after a token leaks; wants a counted table as links have |

@@ -89,6 +89,29 @@ describe('withinLimit', () => {
   })
 })
 
+describe('withinLimit and the caller', () => {
+  it("stops the request when the caller's own signal does, in the Request or beside it", async () => {
+    const never: typeof fetch = (_, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason))
+      })
+    for (const inRequest of [true, false]) {
+      const mine = new AbortController()
+      const asked = inRequest
+        ? withinLimit(never)(
+            new Request('http://api.test/v1/voice/speech', { method: 'POST', signal: mine.signal }),
+          )
+        : withinLimit(never)('http://api.test/v1/voice/speech', {
+            method: 'POST',
+            signal: mine.signal,
+          })
+      const stopped = expect(asked).rejects.toMatchObject({ name: 'AbortError' })
+      mine.abort(new DOMException('stopped', 'AbortError'))
+      await stopped
+    }
+  })
+})
+
 describe('readAgain', () => {
   function cutOffOnce() {
     let calls = 0

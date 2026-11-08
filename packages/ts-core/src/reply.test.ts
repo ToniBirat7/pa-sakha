@@ -76,6 +76,8 @@ describe('readReply', () => {
     expect(links('[site](https://example.com/a)')[0]).toMatchObject({ host: 'example.com' })
     expect(links('[mail](mailto:sita@example.com)')[0]).toMatchObject({ host: 'sita@example.com' })
     expect(links('[call](tel:+9779800000000)')[0]).toMatchObject({ host: '+9779800000000' })
+    // A broken escape is shown as written, never thrown: a stored reply is drawn every time.
+    expect(links('[x](mailto:a%zz@b.c)')[0]).toMatchObject({ host: 'a%zz@b.c' })
   })
 
   it('shows HTML as the text it is', () => {

@@ -16,7 +16,7 @@ import httpx2
 import pytest
 from api_harness import Api
 from dbos import DBOS
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from workos_fake import FakeWorkos
 
@@ -606,3 +606,40 @@ async def test_another_api_instance_consumes_the_same_handoff_once(
     assert (await calendar.client.get("/v1/connectors", headers=phone)).json()[0][
         "status"
     ] == "connected"
+
+
+async def test_deleting_the_account_revokes_the_calendar_at_google(
+    calendar: CalendarApi, sessions: Sessions
+) -> None:
+    """The person's Google account no longer lists Sakha once their account is deleted."""
+    headers = await calendar.adult("user_deletes_with_calendar")
+    assert (await _connect(calendar, headers)).status_code == 302
+    before = len(calendar.google.revoked)
+    assert (await calendar.client.delete("/v1/me", headers=headers)).status_code == 204
+    assert len(calendar.google.revoked) == before + 1
+    assert await find_identity(sessions, "workos", "user_deletes_with_calendar") is None
+
+
+async def test_a_disconnected_calendar_is_noted_and_disconnected_again_after_a_restore(
+    calendar: CalendarApi, sessions: Sessions, tmp_path: Path
+) -> None:
+    blobs = LocalBlobStore(tmp_path)
+    before = undone.keep_in(blobs)
+    try:
+        headers = await calendar.adult("user_disconnects_then_restore")
+        assert (await _connect(calendar, headers)).status_code == 302
+        user_id = await find_identity(sessions, "workos", "user_disconnects_then_restore")
+        assert user_id is not None
+        async with user_session(sessions, user_id) as db:
+            kept = await db.scalar(select(Connection.id))
+        assert (
+            await calendar.client.delete("/v1/connectors/google", headers=headers)
+        ).status_code == 204
+        assert [(n.kind, n.row_id) for n in undone.notes(blobs)] == [("connection", kept)]
+        # A backup still held it: the replay deletes it again, once.
+        async with user_session(sessions, user_id) as db:
+            db.add(Connection(id=kept, user_id=user_id, provider="google_calendar", content=b"x"))
+        assert await erasures.replay_items(sessions, blobs) == (1, 1)
+        assert await erasures.replay_items(sessions, blobs) == (1, 0)
+    finally:
+        undone.keep_in(before)

@@ -58,7 +58,7 @@ from pa_sakha_core.db import erasures, undone
 from pa_sakha_core.db.accounts import identity_deletion_queued, owed_identity_deletions
 from pa_sakha_core.db.events import read_event_text
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Message, RitualKind, User
+from pa_sakha_core.db.models import DailyRitual, Message, RitualKind, User
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.debug import purge as purge_debug
 from pa_sakha_core.documents import BlobStore
@@ -388,6 +388,8 @@ async def find_due() -> tuple[list[tuple[str, str, str]], list[tuple[str, str, s
 async def make_ritual(user_id: str, kind: str, day: str) -> bool:
     deps = _get()
     try:
+        if kind == "morning" and await _made_already(deps, user_id, kind, day):
+            return False  # a second queueing of today's plan: no task row says "held" for it
         if kind == "morning":  # a task row while the plan is written (report 52 section 4)
             async with tasks.work(
                 deps.sessions, deps.keyring, UUID(user_id),
@@ -402,6 +404,18 @@ async def make_ritual(user_id: str, kind: str, day: str) -> bool:
         return False  # the account's keys are gone: retrying only holds a worker
     except Exception as exc:
         raise StepError(type(exc).__name__) from None
+    return made is not None
+
+
+async def _made_already(deps: Deps, user_id: str, kind: str, day: str) -> bool:
+    async with user_session(deps.sessions, UUID(user_id)) as db:
+        made = await db.scalar(
+            select(DailyRitual.id).where(
+                DailyRitual.user_id == UUID(user_id),
+                DailyRitual.kind == kind,
+                DailyRitual.local_day == date.fromisoformat(day),
+            )
+        )
     return made is not None
 
 
@@ -504,10 +518,14 @@ async def night(user_id: str, day: str) -> bool:
 
 @DBOS.workflow()
 async def consolidation_sweep(scheduled_at: datetime, context: object) -> None:
-    """Every 15 minutes: queue tonight's consolidation for users in their night window."""
-    del scheduled_at, context
+    """Every 15 minutes: queue tonight's consolidation for users in their night window. A run
+    that failed is queued again in the next slot, while the night window lasts: its claim
+    rolled back with it, so the roster still names it (one id for the night lost the night to
+    a short fault, as one id for the day lost a morning's plan, report 29 L1)."""
+    del context
+    slot = int(scheduled_at.timestamp() // RETRY_SLOT)
     for user_id, day in await find_nights():
-        await _enqueue_memory(f"night-{user_id}-{day}", user_id, night, user_id, day)
+        await _enqueue_memory(f"night-{user_id}-{day}-{slot}", user_id, night, user_id, day)
 
 
 # WorkOS side of an account deletion: our data is already gone; the workflow input is the

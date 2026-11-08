@@ -32,6 +32,8 @@ function fakeApi() {
     notice: NOTICE_VERSION, // the server's notice of who reads what
     expired: false,
     refreshes: 0,
+    refreshDown: false, // the API behind Funnel answers 502 to a refresh
+    loggedOut: 0,
     sortedAfter: 2,
     refusesFiles: false, // the API answers 415 to a type it does not read
     refusesExport: false,
@@ -288,6 +290,7 @@ function fakeApi() {
           adult_confirmed: state.adult,
         })
       case '/v1/auth/native/refresh': {
+        if (state.refreshDown) return json(502, { detail: 'bad gateway' })
         if (body?.refresh_token !== state.refresh) return json(401, { detail: 'refresh refused' })
         state.refreshes += 1
         state.access = `${state.access}+`
@@ -353,6 +356,8 @@ function fakeApi() {
             )
           : json(401, {})
       case '/v1/auth/logout':
+        if (!bearer) return json(401, {})
+        state.loggedOut += 1
         return new Response(null, { status: 204 })
       default:
         return json(404, {})
@@ -694,6 +699,42 @@ describe('a signed-in session', () => {
     expect((await next.waiting()).map((kept) => kept.text)).toEqual(['buy milk'])
     api.state.offline = false
     expect(await next.flush()).toEqual({ waiting: 0, refused: [] })
+  })
+
+  it('sends what was kept from any screen, one sending at a time, and keeps a refusal for Today', async () => {
+    const { api, session } = await signedIn()
+    api.state.offline = true
+    await session.capture('buy milk')
+    await session.capture('too much')
+    api.state.offline = false
+    const both = await Promise.all([session.sendKept(), session.sendKept()])
+    expect(both).toEqual([0, 0])
+    // Each kept capture was sent once, not once for each caller.
+    expect(api.calls.filter((c) => c.path === '/v1/dumps' && c.method === 'POST')).toHaveLength(2)
+    expect(await session.flush()).toEqual({ waiting: 0, refused: [] })
+    api.state.offline = true
+    await session.capture('far too much')
+    api.state.offline = false
+    api.state.refusesDumps = true
+    expect(await session.sendKept()).toBe(0)
+    expect(await session.flush()).toEqual({ waiting: 0, refused: ['far too much'] })
+  })
+
+  it('opens on the stored sign-in when the API answers a refresh with 502', async () => {
+    const { api, platform, vault } = await signedIn()
+    api.state.adult = true
+    await new Session('http://api.test', platform, api.fetchImpl).restore() // remembers 18+
+    api.state.refreshDown = true
+    const next = new Session('http://api.test', platform, api.fetchImpl, async () => {})
+    expect(await next.restore()).toEqual({ signedIn: true, adult: true })
+    expect(vault.has('refresh')).toBe(true)
+  })
+
+  it('tells the API of a sign-out after the access token expired while the app was idle', async () => {
+    const { api, session } = await signedIn()
+    api.state.expired = true
+    expect(await session.signOut()).toEqual({ signedIn: false, adult: false })
+    expect(api.state.loggedOut).toBe(1)
   })
 
   it('with no sign-in stored, no connection is still signed out', async () => {

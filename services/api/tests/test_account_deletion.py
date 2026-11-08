@@ -29,7 +29,7 @@ from pa_sakha_api.auth import PROVIDER
 from pa_sakha_api.routes.webhooks import verified_event
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db import erasures, undone
-from pa_sakha_core.db.accounts import find_identity, owed_identity_deletions
+from pa_sakha_core.db.accounts import create_account, find_identity, owed_identity_deletions
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Episode
@@ -467,3 +467,38 @@ async def test_a_deletion_that_ends_before_workos_is_queued_is_finished_by_the_s
     assert await owed_identity_deletions(sessions) == []
     # Wait for the work it queued: a test that ends first strands it in the app's shutdown.
     await _until(lambda: "user_leaving_in_order" in deleting.workos.deleted)
+
+
+async def test_a_failed_deletion_takes_back_its_own_record_and_no_other(
+    sessions: Sessions, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two attempts at one deletion: the one that failed takes back its record, and the
+    other's, which may have committed, stays on record."""
+    keyring = Keyring(LocalKeyWrapper(os.urandom(32)))
+    blobs = LocalBlobStore(tmp_path)
+    user = await create_account(sessions, keyring)
+    other = erasures.record(blobs, user)  # an attempt at the same moment
+
+    async def fails(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("the database went away")
+
+    monkeypatch.setattr(erasures, "delete_account", fails)
+    with pytest.raises(RuntimeError):
+        await erasures.erase(sessions, keyring, blobs, user)
+    assert blobs.keys(erasures.PREFIX) == [other]
+    assert erasures.recorded(blobs) == [user]
+
+
+async def test_a_deletion_whose_notes_cannot_be_dropped_still_ends(
+    sessions: Sessions, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keyring = Keyring(LocalKeyWrapper(os.urandom(32)))
+    blobs = LocalBlobStore(tmp_path)
+    user = await create_account(sessions, keyring)
+
+    def unreachable(*_args: object) -> None:
+        raise OSError("the bucket did not answer")
+
+    monkeypatch.setattr(undone, "drop", unreachable)
+    await erasures.erase(sessions, keyring, blobs, user)
+    assert erasures.recorded(blobs) == [user]

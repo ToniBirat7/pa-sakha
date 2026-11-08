@@ -12,8 +12,9 @@ than any backup is, and old ones are dropped by the daily blob sweep (`prune`).
 
 import argparse
 import asyncio
+import logging
 from datetime import UTC, datetime
-from uuid import UUID
+from uuid import UUID, uuid7
 
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -21,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from pa_sakha_core.db import undone
 from pa_sakha_core.db.accounts import delete_account
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import DebugConsent, ReplyReport, TaskContext, User
+from pa_sakha_core.db.models import Connection, DebugConsent, ReplyReport, TaskContext, User
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.db.undone import KEPT, Note, notes
 from pa_sakha_core.debug import revoke
@@ -30,14 +31,18 @@ from pa_sakha_core.memory.store import forget
 from pa_sakha_core.rights import delete_event, forget_episode
 
 PREFIX = "erased/"
+log = logging.getLogger(__name__)
 
 
-def record(blobs: BlobStore, user_id: UUID, now: datetime | None = None) -> None:
-    """Write down that this account is being deleted. Called before the deletion, so a
-    deletion that committed is always on record; `erase` takes the record back when the
-    deletion failed. One write and nothing else, since the deletion waits on it."""
+def record(blobs: BlobStore, user_id: UUID, now: datetime | None = None) -> str:
+    """Write down that this account is being deleted, under a key of this attempt's own; the
+    key. Called before the deletion, so a deletion that committed is always on record;
+    `erase` takes its own record back when the deletion failed, and never another attempt's,
+    which may have committed. One write and nothing else, since the deletion waits on it."""
     now = now or datetime.now(UTC)
-    blobs.put(_key(user_id), now.isoformat().encode())
+    key = f"{_key(user_id)}.{uuid7()}"
+    blobs.put(key, now.isoformat().encode())
+    return key
 
 
 def prune(blobs: BlobStore, now: datetime) -> int:
@@ -67,7 +72,7 @@ async def erase(
 ) -> None:
     """Delete an account, on record first. Every deletion outside this module goes through
     here (a test holds it), so none is brought back by a restore."""
-    await asyncio.to_thread(record, blobs, user_id)
+    mine = await asyncio.to_thread(record, blobs, user_id)
     try:
         await delete_account(sessions, keyring, user_id, owed=owed)
     except Exception:
@@ -76,13 +81,22 @@ async def erase(
         # another deletion of the same account, and when this check fails too the record
         # stays, since the deletion may have committed.
         if await _held(sessions, user_id, lock=True):
-            await asyncio.to_thread(blobs.delete, _key(user_id))
+            await asyncio.to_thread(blobs.delete, mine)
         raise
-    await asyncio.to_thread(undone.drop, blobs, user_id)
+    try:
+        await asyncio.to_thread(undone.drop, blobs, user_id)
+    except Exception as exc:
+        # The account is deleted and on record: its notes say nothing a replay would act on
+        # (it deletes the account first), and the daily sweep prunes them. The rest of the
+        # deletion (the files, the sign-in provider) must still run.
+        log.warning("the deleted account's notes were not dropped: %s", type(exc).__name__)
 
 
 def recorded(blobs: BlobStore) -> list[UUID]:
-    return [UUID(key.removeprefix(PREFIX)) for key in blobs.keys(PREFIX)]
+    """Each account on record once, however many attempts recorded it (a key is
+    `erased/<user id>.<attempt>`, or `erased/<user id>` as written before 2026-11-10)."""
+    found = (UUID(key.removeprefix(PREFIX).split(".", 1)[0]) for key in blobs.keys(PREFIX))
+    return list(dict.fromkeys(found))
 
 
 def _key(user_id: UUID) -> str:
@@ -156,6 +170,13 @@ async def replay_items(
                     .returning(TaskContext.id)
                 )
                 again = dropped.scalar_one_or_none() is not None
+            elif one.kind == "connection":  # a calendar the person disconnected, and its events
+                gone = await session.execute(
+                    delete(Connection)
+                    .where(Connection.user_id == one.user_id, Connection.id == one.row_id)
+                    .returning(Connection.id)
+                )
+                again = gone.scalar_one_or_none() is not None
             else:
                 again = await _stop_sharing(session, one)
         for key in stored:  # after the commit, as the route does

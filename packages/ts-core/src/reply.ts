@@ -51,7 +51,16 @@ export function readReply(markdown: string, final = true): Block[] {
     text = `\n${text.replace(OPEN_MARK, '$1')}`.replace(BARE_MARKER, '').replace(TABLE_START, '')
     text = closed(text.slice(1))
   }
-  return blocks(Lexer.lex(text, { gfm: true }))
+  try {
+    return blocks(Lexer.lex(text, { gfm: true }))
+  } catch {
+    // A reply is stored, so one that cannot be read must never break every later drawing
+    // of the conversation: its words as written, in one paragraph.
+    const deva = /[\u0900-\u097F]/.test(markdown)
+    return [
+      { type: 'paragraph', source: markdown, deva, children: [{ type: 'text', text: markdown }] },
+    ]
+  }
 }
 
 // A half written link or picture, "[words](https://exa", shown as its words until it closes.
@@ -203,8 +212,17 @@ function link(href: string, children: Inline[]): Inline[] {
     return children
   }
   if (!SCHEMES.has(url.protocol)) return children
-  const host = url.protocol.startsWith('http') ? url.hostname : decodeURIComponent(url.pathname)
+  const host = url.protocol.startsWith('http') ? url.hostname : decoded(url.pathname)
   return [{ type: 'link', href: url.href, host, children }]
+}
+
+/** A mailto or tel address as people read it; one with a broken escape ("a%zz") as written. */
+function decoded(path: string): string {
+  try {
+    return decodeURIComponent(path)
+  } catch {
+    return path
+  }
 }
 
 const NAMED: Record<string, string> = {

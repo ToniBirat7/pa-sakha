@@ -21,6 +21,7 @@ from pa_sakha_core import debug
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db import erasures, undone
 from pa_sakha_core.db.accounts import account_for_identity
+from pa_sakha_core.db.drill import ReadOnly
 from pa_sakha_core.db.events import append_event, read_event_text
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Event, Fact, User
@@ -179,3 +180,18 @@ async def test_a_dump_restored_beside_brings_a_deleted_account_back_until_the_re
     finally:
         await engine.dispose()
         await owner.dispose()
+
+
+def test_a_drill_never_changes_the_blob_store_in_service(tmp_path: Path) -> None:
+    """A drill replays against the store in service: what it would delete again may be held
+    there still, so it reads and never writes."""
+    live = LocalBlobStore(tmp_path)
+    user = uuid7()
+    live.put(f"{user}/a1", b"sealed")
+    drill = ReadOnly(live)
+    drill.delete(f"{user}/a1")
+    drill.delete_user(user)
+    drill.put("erased/x", b"")
+    assert live.get(f"{user}/a1") == b"sealed"
+    assert live.keys("erased/") == []
+    assert drill.get(f"{user}/a1") == b"sealed" and drill.left_alone == 3

@@ -1515,6 +1515,11 @@
             ],
             "title": "Nudge Id"
           },
+          "provider_data": {
+            "description": "The reply read a connected provider's data: say it with the device's voice",
+            "title": "Provider Data",
+            "type": "boolean"
+          },
           "role": {
             "title": "Role",
             "type": "string"
@@ -1535,7 +1540,8 @@
           "nudge_id",
           "disclosed",
           "disclosure",
-          "crisis"
+          "crisis",
+          "provider_data"
         ],
         "title": "MessageOut",
         "type": "object"

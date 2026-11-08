@@ -13,10 +13,12 @@ from pa_sakha_api.deps import (
     AdultPrincipalDep,
     BlobsDep,
     KeyringDep,
+    MaybeGoogleDep,
     PrincipalDep,
     SessionsDep,
 )
 from pa_sakha_core import feedback
+from pa_sakha_core.connectors import calendar
 from pa_sakha_core.db import erasures
 from pa_sakha_core.db.accounts import NOTICE_VERSION, confirm_adult, identity_deletion_queued
 from pa_sakha_core.db.keyring import rotations
@@ -55,7 +57,11 @@ async def adult_confirmation(
 
 @router.delete("", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_me(
-    principal: PrincipalDep, sessions: SessionsDep, keyring: KeyringDep, blobs: BlobsDep
+    principal: PrincipalDep,
+    sessions: SessionsDep,
+    keyring: KeyringDep,
+    blobs: BlobsDep,
+    google: MaybeGoogleDep,
 ) -> None:
     """Crypto-shred and delete everything we hold, then queue the WorkOS user's deletion.
 
@@ -67,6 +73,7 @@ async def delete_me(
     (`erasures.replay`).
     """
     owed = (principal.subject, principal.session_id)
+    await calendar.let_go(sessions, keyring, google, principal.user_id)
     await erasures.erase(sessions, keyring, blobs, principal.user_id, owed=owed)
     await workflows.forget_owner(principal.user_id)
     try:  # unreadable already; now gone from disk too

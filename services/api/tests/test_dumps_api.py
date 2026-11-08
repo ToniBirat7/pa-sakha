@@ -17,7 +17,7 @@ from dbos import DBOS, WorkflowHandleAsync
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from workos_fake import FakeWorkos
 
@@ -36,7 +36,7 @@ from pa_sakha_core.crypto import DecryptionError, LocalKeyWrapper
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.events import read_event_text
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Event, IndexSegment, Item, Message, User
+from pa_sakha_core.db.models import Event, IndexSegment, Item, Message, Task, User
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump import extract
 from pa_sakha_core.llm.registry import Endpoint, load_registry
@@ -294,15 +294,16 @@ async def test_a_dump_of_nothing_anyone_can_see_is_refused(dumps: DumpApi) -> No
     assert chat.status_code == 422
 
 
-async def _age(owner_engine: AsyncEngine, dump_id: str, *, attempts: int | None = None) -> None:
+async def _age(owner_engine: AsyncEngine, dump_id: str, *, failures: int | None = None) -> None:
     """Pretend the last attempt finished an hour ago, as the sweep would later see it."""
     async with owner_engine.begin() as connection:
         await connection.execute(
             text(
                 "UPDATE extractions SET finished_at = now() - interval '1 hour',"
-                " attempts = coalesce(:attempts, attempts) WHERE event_id = :id"
+                " attempts = coalesce(:failures, attempts),"
+                " failures = coalesce(:failures, failures) WHERE event_id = :id"
             ),
-            {"id": dump_id, "attempts": attempts},
+            {"id": dump_id, "failures": failures},
         )
 
 
@@ -341,7 +342,7 @@ async def test_the_sweep_gives_up_after_three_failures(
         await _settled(dumps.api, headers, queued["id"])
     finally:
         dumps.error = None
-    await _age(owner_engine, queued["id"], attempts=3)
+    await _age(owner_engine, queued["id"], failures=3)
     assert queued["id"] not in [event for _, event, _, _ in await find_replays()]
 
 
@@ -645,3 +646,26 @@ async def test_a_ritual_for_shredded_keys_fails_at_once_without_retrying(
     monkeypatch.setattr(workflows, "run_ritual", counted)
     assert await make_ritual(str(user), "morning", day) is False
     assert tries == 1  # counted, not timed: a slow machine cannot fail or pass this for it
+
+
+async def test_a_plan_queued_twice_leaves_one_task_row(dumps: DumpApi) -> None:
+    """The second queueing of today's plan (a later slot, a redeploy) finds it made and opens
+    no task row that the person would see as "held"."""
+    headers = await dumps.api.adult("user_plan_queued_twice")
+    body = {"timezone": KTM}
+    assert (await dumps.api.client.put("/v1/me/settings", headers=headers, json=body)).is_success
+    user = await find_identity(dumps.sessions, PROVIDER, "user_plan_queued_twice")
+    assert user is not None
+    day = datetime.now(UTC).astimezone(ZoneInfo(KTM)).date().isoformat()
+
+    async def plan_rows() -> int:
+        async with user_session(dumps.sessions, user) as db:
+            return (
+                await db.scalar(select(func.count()).select_from(Task).where(Task.kind == "plan"))
+                or 0
+            )
+
+    assert await make_ritual(str(user), "morning", day) is True
+    assert await plan_rows() == 1
+    assert await make_ritual(str(user), "morning", day) is False
+    assert await plan_rows() == 1

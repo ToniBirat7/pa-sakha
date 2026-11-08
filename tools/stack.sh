@@ -35,6 +35,7 @@ start() {
   name=$(tailnet_name)
   url=${name:+https://$name}
   "${compose[@]}" up -d --wait db
+  prune_backups
   .venv/bin/alembic -c packages/core-py/alembic.ini upgrade head
   running "$API" || systemd-run --user --quiet --unit "$API" --working-directory "$PWD" \
     --setenv=PA_SAKHA_AUTH_MODE=invite --setenv=PA_SAKHA_PUBLIC="$public" \
@@ -98,7 +99,8 @@ backup() {
 # Backups older than KEEP_DAYS are deleted: a deletion is on record for 35 days
 # (pa_sakha_core.db.undone.KEPT), so an older backup would bring a deleted account back with
 # nothing left to delete it again, and the privacy policy promises the last copies are gone
-# within 30 days. Only folders named as `backup` names them are touched.
+# within 30 days. Only folders named as `backup` names them are touched. Pruned on every
+# start and drill as well, so a pause in backups never leaves an old one behind.
 KEEP_DAYS=30
 prune_backups() {
   local cutoff folder name
@@ -106,7 +108,7 @@ prune_backups() {
   for folder in "${BACKUPS:?}"/20[0-9][0-9]-[0-1][0-9]-[0-3][0-9]; do
     [[ -d $folder ]] || continue
     name=$(basename "$folder")
-    if [[ $name < $cutoff ]]; then
+    if [[ ! $name > $cutoff ]]; then  # the day KEEP_DAYS ago is past as well
       rm -rf -- "${BACKUPS:?}/${name:?}"
       echo "deleted the backup of $name (older than $KEEP_DAYS days)"
     fi
@@ -118,6 +120,7 @@ prune_backups() {
 # opened throughout with the root key in service, then dropped. Counts and times only.
 drill() {
   local from scratch=pasakha_drill started
+  prune_backups
   from=$(find "$BACKUPS" -mindepth 1 -maxdepth 1 -type d | sort | tail -1)
   [[ -f $from/pasakha.dump ]] || { echo "no backup in $BACKUPS"; return 1; }
   tar -tzf "$from/blobs.tgz" >/dev/null

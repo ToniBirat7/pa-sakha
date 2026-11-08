@@ -86,16 +86,18 @@ def filing_prompt(facts: list[FactContent]) -> str:
 def filed_areas(output: Filing, count: int) -> dict[int, Area]:
     """Position (from 0) to area for each fact the model placed: a number it was not given,
     or gave twice, is ignored, and a fact it left empty is "other". An answer that leaves most
-    of a batch empty is a failed answer, not a person nothing is known about: none of it is
-    filed, and the facts wait for the next call (one answer in 36 left 17 of 18 empty, areas
-    suite, 2026-10-07)."""
+    of a batch empty is a failed answer, not a person nothing is known about: its empty ones
+    are not filed as "other" but wait for the next call (one answer in 36 left 17 of 18 empty,
+    areas suite, 2026-10-07). What it did place is filed all the same, so the oldest batch
+    shrinks and a batch the model keeps failing on does not stop every newer fact from being
+    filed behind it."""
     empty = sum(entry.area is None for entry in output.facts if 1 <= entry.n <= count)
-    if count >= SMALL and empty > count / 2:
-        return {}
+    failed = count >= SMALL and empty > count / 2
     areas: dict[int, Area] = {}
     for entry in output.facts:
         if 1 <= entry.n <= count and entry.n - 1 not in areas:
-            areas[entry.n - 1] = entry.area or "other"
+            if entry.area is not None or not failed:
+                areas[entry.n - 1] = entry.area or "other"
     return areas
 
 

@@ -9,6 +9,8 @@ to reconnect instead of the app failing quietly. Calendar content is untrusted (
 informs plans and never becomes a preference or instruction.
 """
 
+import asyncio
+import logging
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
@@ -28,10 +30,15 @@ from pa_sakha_core.connectors.google import (
     GrantRevoked,
     SyncTokenGone,
 )
+from pa_sakha_core.db import undone
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import CalendarEvent, Connection
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.memory.store import Sealer
+
+log = logging.getLogger(__name__)
+# How long an account's deletion waits on Google to revoke the calendar's grant.
+LET_GO_WITHIN_S = 10.0
 
 PROVIDER = "google_calendar"
 FIRST_SYNC_FROM = timedelta(days=1)  # a full sync starts a day back, for today's early events
@@ -94,6 +101,10 @@ async def connect(
     else:
         await session.execute(delete(CalendarEvent).where(CalendarEvent.connection_id == row.id))
         row.status, row.synced_at = "active", None
+        # The old push channel's token went with the old vault: one kept here could never be
+        # matched to the person, and was never renewed. The next sync opens a new one; the
+        # old expires at Google on its own.
+        row.channel_id = row.channel_resource_id = row.channel_expires_at = None
         row.content = await sealer.seal("connections", row.id, vault)
     await session.flush()
     return row.id
@@ -116,9 +127,31 @@ async def disconnect(
         await google.revoke(vault.refresh_token)
     except GoogleError:
         pass  # revoked or unreachable; the token is deleted below and unreadable after shred
+    # On record for a restore: a backup holds the connection and its cached events, and its
+    # token may still work if the revoking above failed (`erasures.replay_items`).
+    await undone.note(user_id, "connection", row.id)
     await session.delete(row)  # the events go with it
     await session.flush()
     return True
+
+
+async def let_go(
+    sessions: async_sessionmaker[AsyncSession],
+    keyring: Keyring,
+    google: GoogleCalendar | None,
+    user_id: UUID,
+) -> None:
+    """Before an account is deleted: the grant at Google revoked and the push channel
+    stopped, as a disconnect does, or the person's Google account still lists Sakha with
+    calendar access and Google keeps calling until the channel expires. Best effort and
+    bounded: the deletion goes on whatever Google says."""
+    if google is None:
+        return
+    try:
+        async with asyncio.timeout(LET_GO_WITHIN_S), user_session(sessions, user_id) as db:
+            await disconnect(db, keyring, google, user_id)
+    except Exception as exc:
+        log.warning("the calendar was not let go of before a deletion: %s", type(exc).__name__)
 
 
 async def _apply(
@@ -179,6 +212,7 @@ async def sync(
         if row is None:
             return "missing"
         vault = await _vault(Sealer(session, keyring, user_id), row)
+        started_from = vault.sync_token
         connection_id, old_channel = row.id, (row.channel_id, row.channel_resource_id)
         expiring = row.channel_expires_at is None or row.channel_expires_at < now + RENEW_BEFORE
     try:
@@ -211,15 +245,18 @@ async def sync(
             token=token,
             until=now + CHANNEL_LIFETIME,
         )
-    stored = False
+    stored = overtaken = False
     try:
         async with user_session(sessions, user_id) as session:
             row = await session.scalar(
                 select(Connection).where(Connection.id == connection_id).with_for_update()
             )
-            if row is not None:  # None: disconnected while Google was being asked
-                sealer = Sealer(session, keyring, user_id)
-                vault = await _vault(sealer, row)
+            sealer = Sealer(session, keyring, user_id)
+            vault = None if row is None else await _vault(sealer, row)
+            # None: disconnected while Google was being asked. A sync token that moved: a sync
+            # beside this one wrote a newer state meanwhile, which this older answer would put
+            # back (an event changed since, changed back), so it is dropped.
+            if row is not None and vault is not None and vault.sync_token == started_from:
                 if start_over:
                     await session.execute(
                         delete(CalendarEvent).where(CalendarEvent.connection_id == row.id)
@@ -234,6 +271,7 @@ async def sync(
                 row.status, row.synced_at = "active", now
                 row.content = await sealer.seal("connections", row.id, vault)
                 stored = True
+            overtaken = vault is not None and not stored
     finally:
         # A channel Google holds and nothing here records would send notifications nobody
         # can match to a person until it expires: it is closed again, as well as can be.
@@ -242,7 +280,7 @@ async def sync(
                 await google.stop(access, channel_id=channel.id, resource_id=channel.resource_id)
             except GoogleError:
                 pass
-    return "synced" if stored else "missing"
+    return "synced" if stored or overtaken else "missing"
 
 
 async def events_on(

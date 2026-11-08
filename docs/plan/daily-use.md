@@ -60,7 +60,9 @@ tar -C ~/.local/share/pa-sakha -czf "$B/blobs.tgz" blobs
 
 The root key is never copied beside the backup: a dump and its key together are the founder's whole life in clear.
 Each backup deletes the ones older than 30 days, as the privacy policy promises: a deletion stays on record for 35 days, so an older backup would bring a deleted account back with nothing left to delete it again.
-To restore: `docker compose -f infra/docker-compose.yml exec -T db pg_restore -U pasakha -d pasakha --clean < "$B/pasakha.dump"`, the blob folder unpacked back in place, then `python -m pa_sakha_core.db.erasures replay` so whatever was deleted after the backup is deleted again ([after a restore](../architecture/after-a-restore.md)); the blob store holds the records of those deletions, so it is restored with the dump, never left out.
+`start` and `drill` prune the same way, so a pause in backups never leaves an old one behind.
+To restore, follow [after a restore](../architecture/after-a-restore.md): the dump goes into a new database beside the one in service (`createdb`, then `pg_restore -d <new>`), `python -m pa_sakha_core.db.erasures replay` runs against it (with `PA_SAKHA_DATABASE_URL` naming it) and the blob folder in service, deleting again the accounts and the items deleted since, and only then is the API pointed at it.
+The blob folder in service holds the records of what was deleted after the backup (`erased/`, `undone/`), so it is never unpacked over from a backup; the backup's `blobs.tgz` is unpacked only when the folder itself is lost, and then the records written since the backup are lost with it.
 
 ## Which models answer
 

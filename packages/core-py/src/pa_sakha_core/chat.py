@@ -27,10 +27,11 @@ from pydantic import BaseModel, Field
 from pydantic_ai import Agent, ModelRetry
 from pydantic_ai import Tool as AgentTool
 from pydantic_ai.exceptions import ModelHTTPError, UnexpectedModelBehavior, UsageLimitExceeded
-from sqlalchemy import func, literal, select, tuple_, update
+from sqlalchemy import func, literal, or_, select, tuple_, update
 from sqlalchemy import text as sql
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import aliased
 
 from pa_sakha_core.agent.guard import CallContent, Guard
 from pa_sakha_core.agent.marks import SAYS as MARK
@@ -370,6 +371,15 @@ class MessageContent(BaseModel):
     tainted: bool = False
     clean: str | None = None
     nudge_id: UUID | None = None  # proactive messages the user can act on, snooze or mute
+    # A reply whose turn read a connected provider's data (the calendar): never spoken by a
+    # voice that trains (report 47). None on replies stored before it was kept.
+    provider_data: bool | None = None
+
+    @property
+    def theirs_to_hear(self) -> bool:
+        """Whether a cloud voice must not say it: provider data, or, on a reply kept before
+        that was recorded, any reply of a tainted turn (a calendar read taints the turn)."""
+        return self.provider_data if self.provider_data is not None else self.tainted
 
 
 @dataclass(frozen=True)
@@ -1200,9 +1210,15 @@ async def keep_exchange(
         )
         await _store(
             db, keyring, user_id, "assistant", content, at=now, disclosed=disclose,
-            kind="chat:live",
+            kind="chat:live", turn_id=said_id,  # the front's answer to it, stored with it
         )  # fmt: skip
     return Kept(said_id, kept, DISCLOSURE if disclose else None)
+
+
+# A message still unanswered this long after it was sent is read with its stretch anyway: no
+# late answer runs that long (`late_answer`'s tries, a task's).
+UNANSWERED_READ_AFTER = timedelta(hours=2)
+Reply = aliased(Message)
 
 
 async def keep_spoken(
@@ -1220,14 +1236,29 @@ async def keep_spoken(
     and two reading at once never read a message twice (the rows are locked and cleared in one
     transaction with the capture). Crisis language and a minor's signal are left out, as
     `read_for_memory` leaves them out of a message; a stretch with too little in it is let go.
-    Returns the capture, or None."""
+    A message whose turn has not answered yet (held for a busy model, queued as a task) waits
+    for the next stretch: read now, the turn's own `remember_fact` would come after and store
+    the same fact again, worded otherwise, as a conflict. One unanswered for longer than
+    `UNANSWERED_READ_AFTER` is read anyway: its turn is over. Returns the capture, or None."""
+    now = datetime.now(UTC)
+    answered = (
+        select(Reply.id)
+        .where(
+            Reply.user_id == Message.user_id,
+            Reply.role == "assistant",
+            Reply.turn_id == Message.id,
+            Reply.kind != "held",
+        )
+        .exists()
+    )
     async with user_session(sessions, user_id) as db:
         waiting = (
             await db.scalars(
                 select(Message)
                 .where(Message.user_id == user_id, Message.to_read)
+                .where(or_(answered, Message.created_at < now - UNANSWERED_READ_AFTER))
                 .order_by(Message.created_at, Message.id)
-                .with_for_update(skip_locked=True)
+                .with_for_update(skip_locked=True, of=Message)
             )
         ).all()
         if not waiting:
@@ -1438,6 +1469,7 @@ async def _turn(
                 cited=[c.fact_id for c in flags.get("citations", [])],
                 approvals=flags.get("approvals", []),
                 tainted=flags.get("tainted", False),
+                provider_data=flags.get("provider_data", False),
             )
             await _store(
                 db,

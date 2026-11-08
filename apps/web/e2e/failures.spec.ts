@@ -250,6 +250,7 @@ test('a long conversation can be read back past its latest page', async ({ page 
     disclosed: false,
     disclosure: null,
     crisis: false,
+    provider_data: false,
   })
   const asked: (string | null)[] = []
   await page.route('**/v1/chat*', async (route) => {

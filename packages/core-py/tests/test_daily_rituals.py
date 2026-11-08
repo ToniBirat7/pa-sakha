@@ -697,3 +697,30 @@ async def test_the_mornings_question_is_in_the_way_the_person_last_wrote(
     async with user_session(sessions, user) as db:
         (card,) = await open_questions(db, keyring, user, now=_at("07:32"))
     assert (card.header, card.question) == ("Tapaiko kaam", "Ahile tapaiko kaam kasto chha?")
+
+
+async def test_an_answer_after_midnight_completes_the_evening_check_in(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """The evening's check-in at nine, answered at half past twelve: it was answered. One
+    from the evening before that was not."""
+    user = await _user(sessions, keyring)
+    rows = {
+        DAY: uuid7(),
+        DAY - timedelta(days=1): uuid7(),
+    }
+    async with user_session(sessions, user) as db:
+        for day, row_id in rows.items():
+            made = datetime.combine(day, time(21), ZoneInfo(KTM)).astimezone(UTC)
+            db.add(
+                DailyRitual(
+                    id=row_id, user_id=user, kind="evening", local_day=day, created_at=made,
+                    content=b"x",
+                )
+            )  # fmt: skip
+    async with user_session(sessions, user) as db:
+        await rituals.mark_engaged(db, user, _at("+1 00:30"))
+    async with user_session(sessions, user) as db:
+        done = {r.local_day: r.completed_at for r in await db.scalars(select(DailyRitual))}
+    assert done[DAY] == _at("+1 00:30")
+    assert done[DAY - timedelta(days=1)] is None

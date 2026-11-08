@@ -39,6 +39,7 @@ from pa_sakha_core.dump.extract import (
     load_done,
     load_items,
     local_due,
+    remind_for,
 )
 from pa_sakha_core.episodes import past_days
 from pa_sakha_core.figures import total, written
@@ -564,7 +565,8 @@ def user_tools(
             db.add(
                 Item(id=item_id, user_id=user_id, kind=args.kind, parent_id=args.parent_id,
                      due_at=due_at, all_day=all_day,
-                     remind_at=due_at if args.remind else None, person_entity_id=person_id,
+                     remind_at=remind_for(due_at, all_day, zone) if args.remind else None,
+                     person_entity_id=person_id,
                      content=await sealer.seal("items", item_id, content))
             )  # fmt: skip
         return f"Added [item {item_id}]."

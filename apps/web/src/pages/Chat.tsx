@@ -85,6 +85,7 @@ export function Chat({ onLive }: { onLive?: () => void } = {}) {
   const heard = useRef<string | null>(null) // the last message when the page opened
   const unsent = useRef<{ said: string; id: string } | null>(null)
 
+  const loadFailed = useRef(false)
   const load = useCallback(async () => {
     try {
       const [log, cards, questions, listed] = await Promise.all([
@@ -101,7 +102,14 @@ export function Chat({ onLive }: { onLive?: () => void } = {}) {
       setPending(cards)
       setAsked(questions)
       setLoaded(true)
+      // A look that failed said so; the next that works takes its word back (and only its
+      // own: a send's error stays until the next send).
+      if (loadFailed.current) {
+        loadFailed.current = false
+        setError('')
+      }
     } catch (e) {
+      loadFailed.current = true
       setError(errorText(e))
     }
   }, [])

@@ -107,6 +107,9 @@ class MessageOut(BaseModel):
     disclosed: bool
     disclosure: str | None = Field(description="The AI notice this reply carried, if it did")
     crisis: bool
+    provider_data: bool = Field(
+        description="The reply read a connected provider's data: say it with the device's voice"
+    )
 
 
 class ReportIn(BaseModel):
@@ -342,6 +345,7 @@ async def conversation(
             disclosed=m.disclosed,
             disclosure=DISCLOSURE if m.disclosed else None,
             crisis=m.crisis,
+            provider_data=m.role == "assistant" and m.content.theirs_to_hear,
         )
         for m in messages
     ]

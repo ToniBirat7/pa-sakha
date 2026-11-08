@@ -2270,3 +2270,14 @@ async def test_a_devanagari_reply_with_letters_of_another_script_is_written_agai
     assert turn.reply == whole
     assert chat.stray_letters(broken) and not chat.stray_letters(whole)
     assert not chat.stray_letters("Hari ko ghar Pokhara ma cha, Rs 1,875.")
+
+
+def test_a_reply_that_read_the_calendar_is_never_given_to_a_cloud_voice() -> None:
+    """Read aloud of a stored reply asks `theirs_to_hear` (report 47). A reply stored before
+    the flag was kept falls back on its taint, since a calendar read taints the turn."""
+    assert MessageContent(text="Standup at 10.", provider_data=True).theirs_to_hear
+    assert not MessageContent(text="Rent first.", provider_data=False, tainted=True).theirs_to_hear
+    assert MessageContent(text="Standup at 10.", tainted=True).theirs_to_hear
+    assert not MessageContent(text="Rent first.").theirs_to_hear
+    stored = MessageContent.model_validate_json('{"text": "kept before", "tainted": true}')
+    assert stored.provider_data is None and stored.theirs_to_hear

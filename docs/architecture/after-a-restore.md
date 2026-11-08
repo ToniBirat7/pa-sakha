@@ -38,12 +38,13 @@ What is left: a process that ends between the record and the deletion leaves a r
 A record cut short when its process ended, or dropped by another deletion at the same moment, does not stop the next deletion.
 
 Every deletion goes through it: the app, the sign-in provider's webhook, and the pilot bot's `/delete`, declined consent and end-of-pilot purge (a test holds that nothing else deletes an account).
-What a person deletes or stops short of their account is noted the same way, under `undone/`: a fact forgotten (in the app or by asking Sakha in chat), something kept from a day deleted, a capture deleted, a document deleted, sharing stopped (`pa_sakha_core.db.undone`).
+What a person deletes or stops short of their account is noted the same way, under `undone/`: a fact forgotten (in the app or by asking Sakha in chat), something kept from a day deleted, a capture deleted, a document deleted, sharing stopped, a plan dropped, a calendar disconnected (`pa_sakha_core.db.undone`).
 A note is a name with no content: the time, the kind, the person's id and the row's id, kept for the same 35 days.
 The function that deletes writes the note, inside its transaction and before the commit, so no caller can leave it out; one whose commit then failed leaves a note of something its owner asked to have deleted.
 Sharing a person started again after stopping it is not stopped by the older note.
 When the person deletes their account, their notes are dropped: the one record of the account says all that is left to say.
-Not noted: a correction (the older value comes back with a restore) and a calendar disconnected (its tokens were revoked at Google, so the restored ones open nothing).
+Not noted: a correction (the older value comes back with a restore).
+A calendar disconnected is noted since 2026-11-10: revoking its token at Google is best effort, so a restored token could still open the calendar the person disconnected. Deleting an account revokes the calendar at Google first, the same way, best effort and within ten seconds.
 
 Not covered: a restore of the blob store itself to an older state, which would lose the records with it.
 With S3 the `erased/` and `undone/` prefixes must therefore not be rolled back with the rest; that is a rule for the store's design, not built.

@@ -4,7 +4,7 @@ What happened, in order, with links to the evidence.
 Newest day first; one entry per working day.
 Plan and targets: [implementation-plan.md](implementation-plan.md); open decisions: [open-questions.md](open-questions.md).
 
-## 2026-11-09 - Day 29: the architecture read for pitfalls, and what it found fixed
+## 2026-11-09 - Day 29: the architecture read for pitfalls, and what it found fixed, through the night
 
 1. The founder, away from the phone until the next day: clean up, maintain, fix what needs fixing, and read the architecture for pitfalls (deep agentic workflows, work side by side, context engineering, retrieval).
 2. Clean-up first: both disks stood at 98% (the system disk with 1.9 GB free, which once crashed Postgres). The desktop's Cargo output (3.5 GB, rebuilt on the next desktop build) and 300 MB of uv cache went; 4.6 GB free after. Nothing of another project's was touched; a worktree with another assistant's uncommitted phone work was left as it was. The project's databases are small (15 to 22 MB).
@@ -13,10 +13,15 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 5. What mattered most, done: a task's message stopped the unanswered sweep for every message after it (DBOS refuses an id that names another workflow; R1); no reply named its message, so a task could answer a message twice (0 of 70 replies on the daily database carried `turn_id`; R2); two late turns could run on one message at once and add its items twice (R5, now a per-message advisory lock, four late turns a process at most, so a burst cannot take the pool); a reply that read the calendar was streamed sentence by sentence to Gemini's voice, which trains (R13); health and money facts not worded as such went into core.md, every prompt and Talk's front card (R14); crisis words past the cap on turns at once were told "busy" (R12); confirming one allergy superseded the others (R17).
 6. One fix was taken back on the way: the first form of R14 made every health and money fact highly sensitive, and the recall suite's landlord note lost the rent (the sensitive group fell from 1.00 to 0.67). ADR 0034 asks that such facts stay out of the pages in every prompt, which `FactContent.off_the_pages` does, and their sensitivity is left as it was.
 7. The recall suite (no models) after the retrieval fixes: script 1.00, sensitive 1.00, kin 0.86, paraphrase 0.70, own name 0.75; meaning and when stay at 0.00, as before (lexical retrieval; `try/vectors` and M6 are their tracks).
+8. A crash run of 30 people (`crash_run.py --people 30`, killed with all 30 under way, up again after 4.1 s): every chat turn, stream and capture came to its end, nothing lost and nothing done twice.
+9. Four more read-only reviews ran that night: sign-in and the API's surface, the person's rights (export, deletion, key rotation, restore), captures and the daily rituals, and the two apps; 41 findings. Each was read in the code first; the backlog keeps them as N1 to N40.
+10. What mattered most, done: a refresh token worked once, so the web app's parallel requests after the hour, or a phone whose refresh answer the network lost, signed the person out (N1, migration 0075: a spent token gets the same pair until that pair has been in use a minute); an open Talk or Live socket kept taking turns after a sign-out, a revoked device or a minor signal (N2); uvicorn wrote a memory search's words into the journal (N3); key rotation never finished for anyone with a message (N8); a capture was given up after busy, busy, failed (N13, migration 0076); all-day reminders rang at local midnight (N15, migration 0077 moves the ones still to come); a reply with a broken mail link broke every drawing of the conversation on both apps (N26); a reply that read the calendar went to Gemini's voice on the phone's Read aloud (N27).
+11. One migration was taken back on the way: 0076 first changed the columns of `replayable_extractions()`, which the API still running the day's code reads by position, so its sweep would have failed every ten minutes until the restart. The daily database went back to 0075, and 0076 now adds `extractions_to_replay()` beside the old function.
 
 ### Where to resume
 
-- Day 28's list below still holds; the new APK and the API restart now also put R1 to R18 live.
+- Day 28's list below still holds; the new APK and the API restart now also put R1 to R18 and the night's N rows live. The daily database is at migration 0077 already (the gate migrates it), which the API still on the day's code reads as before.
+- Before installing: the APK must be rebuilt from this commit (the phone fixes N26 to N37).
 - R20, for the founder: a hard turn is told by the message's words alone, so "when should I take my diabetes medicine" goes to Gemini first with the person's health facts in the prompt; reading `is_sensitive` and the hits as well would send it to Groq first.
 - R21 is a trial on a `try/` branch when the evals' Groq organization has its day: cut earlier messages, `list_items` and `read_page`, drop hits already in core.md, and list only the tools that can work this turn.
 

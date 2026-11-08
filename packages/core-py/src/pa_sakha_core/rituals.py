@@ -22,7 +22,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy import text as sql
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -549,6 +549,9 @@ async def _last_wrote_in(db: AsyncSession, keyring: Keyring, user_id: UUID) -> L
     return language_of(own_words(said.text))
 
 
+ENGAGED_WITHIN = timedelta(hours=12)
+
+
 async def mark_engaged(db: AsyncSession, user_id: UUID, now: datetime) -> None:
     """A reply, a capture or an action on an item after today's evening check-in or weekly
     review completes it (#48). Inside `user_session`."""
@@ -556,11 +559,19 @@ async def mark_engaged(db: AsyncSession, user_id: UUID, now: datetime) -> None:
     if settings is None:
         return
     today = now.astimezone(ZoneInfo(settings.timezone)).date()
+    # An answer after midnight to the evening's check-in still answers it: yesterday's, when it
+    # was made within the last `ENGAGED_WITHIN`.
     await db.execute(
         update(DailyRitual)
         .where(
             DailyRitual.user_id == user_id,
-            DailyRitual.local_day == today,
+            or_(
+                DailyRitual.local_day == today,
+                and_(
+                    DailyRitual.local_day == today - timedelta(days=1),
+                    DailyRitual.created_at >= now - ENGAGED_WITHIN,
+                ),
+            ),
             DailyRitual.kind.in_(("evening", "weekly")),
             DailyRitual.completed_at.is_(None),
             DailyRitual.created_at <= now,

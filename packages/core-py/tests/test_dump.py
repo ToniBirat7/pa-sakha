@@ -18,7 +18,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from pa_sakha_core.agent.guard import Guard, pending_actions, settle
+from pa_sakha_core.agent.guard import CallContent, Guard, pending_actions, settle
 from pa_sakha_core.agent.tools import user_tools
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.events import append_event, read_event_text
@@ -28,6 +28,7 @@ from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import (
     EXTRACT_WORDS,
     MAX_FAILED_ATTEMPTS,
+    RETRY_FAILED_AFTER,
     EpisodeContent,
     Replayable,
     due_for_replay,
@@ -40,6 +41,7 @@ from pa_sakha_core.dump.extract import (
     record_paused,
     record_status,
     replayable,
+    said_in_chat,
     sort_output,
     summary,
 )
@@ -591,7 +593,10 @@ async def test_a_dump_becomes_items_facts_and_people(sessions: Sessions, keyring
     call = by_title["Call Sita didi about the flat"]
     assert call.due_at == datetime(2026, 9, 27, 3, 15, tzinfo=UTC) and call.remind_at is None
     bill = by_title["Pay the internet bill"]
-    assert bill.all_day and bill.remind_at == bill.due_at
+    # An all-day bill rings on the morning of its day, never at its local midnight.
+    assert bill.all_day and bill.due_at is not None and bill.remind_at is not None
+    assert bill.remind_at - bill.due_at == timedelta(hours=8)
+    assert bill.remind_at.astimezone(ZoneInfo(KTM)).hour == 8
     photos = by_title["Send Ram the photos"]
     assert photos.kind == "commitment" and photos.direction == "i_owe"
     assert people[call.person_entity_id] == "Sita didi"  # pyright: ignore[reportArgumentType]
@@ -776,6 +781,7 @@ def _row(**changes: Any) -> Replayable:
     base: dict[str, Any] = {
         "user_id": uuid7(), "event_id": uuid7(), "status": "failed", "reason": "error",
         "attempts": 1, "finished_at": datetime(2026, 9, 26, 10, tzinfo=UTC), "timezone": KTM,
+        "failures": 1,
     }  # fmt: skip
     return Replayable(**(base | changes))
 
@@ -790,7 +796,8 @@ def test_replays_wait_until_the_reason_they_stopped_is_gone() -> None:
 
     assert due_for_replay(_row(), now, can_route)
     assert not due_for_replay(_row(finished_at=now - timedelta(minutes=5)), now, can_route)
-    assert not due_for_replay(_row(attempts=3), now, can_route)
+    assert not due_for_replay(_row(attempts=3, failures=3), now, can_route)
+    assert due_for_replay(_row(attempts=3, failures=1), now, can_route)  # two were holds
     assert not due_for_replay(_row(timezone=None), now, can_route)
     held = {"status": "held"}
     assert not due_for_replay(_row(**held, reason="budget"), now, can_route)
@@ -842,6 +849,20 @@ async def test_a_capture_given_up_on_is_no_longer_read_by_the_sweep(
         await record_status(sessions, user, event, "failed", "error", KTM)
         rows = [r for r in await replayable(sessions) if r.event_id == event]
         assert [r.attempts for r in rows] == ([attempt] if attempt < MAX_FAILED_ATTEMPTS else [])
+
+
+async def test_a_capture_held_for_a_busy_model_is_not_given_up_on_its_first_failure(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """Holds are tries but not failures: busy, busy, failed leaves two failures to go."""
+    user, event = await _dump(sessions, keyring, "Pay rent.")
+    await record_status(sessions, user, event, "held", "busy", KTM)
+    await record_status(sessions, user, event, "held", "busy", KTM)
+    await record_status(sessions, user, event, "failed", "error", KTM)
+    rows = [r for r in await replayable(sessions) if r.event_id == event]
+    assert [(r.attempts, r.failures) for r in rows] == [(3, 1)]
+    late = rows[0].finished_at + RETRY_FAILED_AFTER
+    assert due_for_replay(rows[0], late, lambda _intimate: True)
 
 
 async def test_final_outcomes_never_run_again(sessions: Sessions, keyring: Keyring) -> None:
@@ -945,8 +966,9 @@ async def test_a_later_dump_marks_an_open_item_done_and_moves_another(
         still_open = {c.title: i for i, c in await load_items(session, keyring, user)}
     assert "Send Ram the photos" not in still_open
     bill = still_open["Pay the internet bill"]
-    assert bill.due_at == datetime(2026, 10, 4, 18, 15, tzinfo=UTC)
-    assert bill.remind_at == bill.due_at  # its reminder moved with it
+    midnight = datetime(2026, 10, 4, 18, 15, tzinfo=UTC)
+    assert bill.due_at == midnight
+    assert bill.remind_at == midnight + timedelta(hours=8)  # its reminder moved with it
 
 
 async def test_a_correction_retires_an_outdated_note(sessions: Sessions, keyring: Keyring) -> None:
@@ -1374,3 +1396,32 @@ def test_an_instruction_to_sakha_in_single_quotes_is_planted(text: str) -> None:
 )
 def test_an_apostrophe_is_not_a_quote(text: str) -> None:
     assert not planted(text)
+
+
+async def test_a_fact_a_turn_stored_about_i_is_not_stored_again_from_the_stretch(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """A turn's `remember_fact` names the person "I" or "user" as often as "me"; the stretch
+    read afterwards knew only "me", so the same fact came back reworded, as a conflict."""
+    user = await create_account(sessions, keyring)
+    since = datetime.now(UTC) - timedelta(minutes=1)
+    async with user_session(sessions, user) as db:
+        entry = uuid7()
+        call = CallContent(
+            args={"subject": "I", "predicate": "lives in", "value": "Lalitpur"},
+            provenance={}, reason="", timezone=KTM,
+        )  # fmt: skip
+        db.add(
+            AuditEntry(
+                id=entry, user_id=user, tool="remember_fact", tier="write", verdict="allow",
+                approver="policy", tainted=False, outcome="executed",
+                content=await Sealer(db, keyring, user).seal("audit_log", entry, call),
+            )
+        )  # fmt: skip
+    said = FactOut(
+        predicate="lives in", value="Lalitpur, Patan", kind="biographical",
+        sensitivity="low", confidence=0.9, quote="I live in Patan",
+    )  # fmt: skip
+    async with user_session(sessions, user) as db:
+        kept = await said_in_chat(db, keyring, user, since, DumpExtraction(facts=[said]))
+    assert kept.facts == []

@@ -243,6 +243,46 @@ async def test_a_calendar_disconnected_during_a_sync_leaves_no_channel_open(
         assert await db.scalar(select(func.count()).select_from(CalendarEvent)) == 0
 
 
+async def test_an_older_answer_never_puts_back_what_a_sync_beside_it_wrote(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """Two syncs at once (a push and the sweep): the one whose answer from Google is older
+    finds the sync token moved and drops its answer, so a moved event is not moved back."""
+    google = _Watched(sessions)
+    google.put(_event("standup", "Standup with Ram", _at(9), _at(9, 30)))
+    user = await _connected(sessions, keyring, google)
+
+    async def beside() -> None:
+        google.meanwhile = None
+        google.put(_event("standup", "Standup moved", _at(9, 15), _at(9, 45)))
+        assert await sync(sessions, keyring, google, user, webhook=None, now=NOW) == "synced"
+
+    google.meanwhile = beside
+    assert await sync(sessions, keyring, google, user, webhook=HOOK, now=NOW) == "synced"
+    assert await _today(sessions, keyring, user) == ["09:15-09:45 Standup moved"]
+    assert google.stopped == google.watched  # its channel was not kept either
+
+
+async def test_connecting_again_opens_a_new_push_channel(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """The old channel's token went with the old vault: kept, it could never be matched to
+    the person, and it was never renewed."""
+    google = _day()
+    user = await _connected(sessions, keyring, google)
+    assert await sync(sessions, keyring, google, user, webhook=HOOK, now=NOW) == "synced"
+    tokens = await google.exchange(code=google.issue_code(), redirect_uri="x")
+    assert tokens.refresh_token
+    async with user_session(sessions, user) as db:
+        await connect(db, keyring, user, tokens.refresh_token)
+        row = await db.scalar(select(Connection))
+        assert row is not None and row.channel_id is None
+    assert await sync(sessions, keyring, google, user, webhook=HOOK, now=NOW) == "synced"
+    assert len(google.watched) == 2
+    vault = await _vault(sessions, keyring, user)
+    assert vault.channel_token is not None
+
+
 async def _vault(sessions: Sessions, keyring: Keyring, user: UUID) -> Vault:
     async with user_session(sessions, user) as db:
         row = await db.scalar(select(Connection))

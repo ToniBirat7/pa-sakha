@@ -241,12 +241,15 @@ export function Chat({
   // Dictation
   const [dictating, setDictating] = useState(false)
   const dictationRec = useRef<Recording | null>(null)
+  const dictations = useRef(0) // which dictation is the current one (`toggleDictation`)
 
   // Attachments modal
   const [attachModal, setAttachModal] = useState(false)
   const [fileToKeep, setFileToKeep] = useState<DeviceFile | null>(null)
   const [fileMine, setFileMine] = useState(false)
   const [linkToKeep, setLinkToKeep] = useState('')
+  const [keeping, setKeeping] = useState(false)
+  const [keepError, setKeepError] = useState('')
 
   const scroll = useRef<ScrollView>(null)
   const atFoot = useRef(true)
@@ -254,6 +257,7 @@ export function Chat({
   // Which send is the current one: a turn spoken over a reply still being written takes over,
   // and the send it replaced ends with no error, no words put back and nothing shown.
   const sends = useRef(0)
+  const loadFailed = useRef(false)
 
   // The line about today, asked for beside the chat and never waited on: it costs three more
   // requests (the calendar among them), and a turn's reply waited behind it, shown twice and
@@ -265,7 +269,8 @@ export function Chat({
         const count = today.items.length
         setTodayOpenCount(count)
         if (count > 0) {
-          const firstEvent = today.events[0]
+          // All-day events come first, starting at midnight: the first with an hour is meant.
+          const firstEvent = today.events.find((event) => !event.all_day)
           const firstTime = firstEvent?.start ? firstEvent.start.slice(11, 16) : null
           setTodaySummary(
             `${count} ${count === 1 ? 'thing' : 'things'} today${firstTime ? `, the first at ${firstTime}` : ''}`,
@@ -304,8 +309,15 @@ export function Chat({
         setAsked((held) => same(held, questions))
         setTasks((held) => same(held, listed))
         setLoaded(true)
+        // A look that failed said so; the next that works takes its word back (and only its
+        // own: a send's error stays until the next send).
+        if (loadFailed.current) {
+          loadFailed.current = false
+          setError('')
+        }
         drawn?.()
       } catch (e) {
+        loadFailed.current = true
         setError(message(e))
       }
     },
@@ -616,17 +628,21 @@ export function Chat({
   // Dictation into text field
   const toggleDictation = async () => {
     if (dictating) {
+      // A second tap while the microphone still opens ends that opening too (`dictations`).
+      if (!dictationRec.current) dictations.current += 1
       dictationRec.current?.finish()
       dictationRec.current = null
       setDictating(false)
       return
     }
     if (!session.words) return
+    const mine = ++dictations.current
     setDictating(true)
     try {
       const rec = await record(
         () => {},
         async (clip: Clip) => {
+          if (mine !== dictations.current) return // ended, or the chat was left
           setDictating(false)
           dictationRec.current = null
           if (clip.heardSpeech && clip.file && session.words) {
@@ -642,11 +658,25 @@ export function Chat({
           }
         },
       )
+      if (mine !== dictations.current) {
+        rec.cancel()
+        return
+      }
       dictationRec.current = rec
     } catch {
-      setDictating(false)
+      if (mine === dictations.current) setDictating(false)
     }
   }
+
+  // Leaving the chat ends a dictation: the microphone is not kept open for a box nobody sees.
+  useEffect(
+    () => () => {
+      dictations.current += 1
+      dictationRec.current?.cancel()
+      dictationRec.current = null
+    },
+    [],
+  )
 
   const [deciding, setDeciding] = useState(false)
   const [settled, setSettled] = useState('')
@@ -770,10 +800,14 @@ export function Chat({
     const again = readingId === id
     quiet()
     if (again) return
-    const cloud = session.cloudSpeech
-      ? (t: string, sig: AbortSignal, waiting?: boolean) =>
-          session.cloudSpeech?.(t, sig, waiting) ?? Promise.resolve({ audio: null, off: true })
-      : undefined
+    // A reply that read the calendar is said by the phone's own voice: the cloud voice trains
+    // on what it is sent (report 47).
+    const theirs = messages.find((m) => m.id === id)?.provider_data ?? true
+    const cloud =
+      session.cloudSpeech && !theirs
+        ? (t: string, sig: AbortSignal, waiting?: boolean) =>
+            session.cloudSpeech?.(t, sig, waiting) ?? Promise.resolve({ audio: null, off: true })
+        : undefined
     const voice: Speaking | null = speak(
       replyText,
       () => {},
@@ -792,6 +826,7 @@ export function Chat({
   const pickAttachment = async () => {
     if (!session.pick) return
     setAttachModal(false)
+    setKeepError('')
     try {
       const picked = await session.pick()
       if (picked) {
@@ -803,29 +838,45 @@ export function Chat({
     }
   }
 
+  // A refusal is said in the sheet that is open, where the person is looking, and Keep is
+  // off while a file or page is being kept, so a second tap does not keep it twice.
   const saveFileAttachment = async () => {
-    if (!fileToKeep || !session.keep) return
+    if (!fileToKeep || !session.keep || keeping) return
+    setKeeping(true)
+    setKeepError('')
     try {
       await session.keep(fileToKeep, fileMine)
       setFileToKeep(null)
       setReportStatus(`Kept ${fileToKeep.name}.`)
     } catch (e) {
-      setError(message(e))
+      setKeepError(message(e))
+    } finally {
+      setKeeping(false)
     }
   }
 
   const saveLinkAttachment = async () => {
     const url = linkToKeep.trim()
-    if (!url || !session.keepLink) return
+    if (!url || !session.keepLink || keeping) return
+    setKeeping(true)
+    setKeepError('')
     try {
       await session.keepLink(url)
       setLinkToKeep('')
       setAttachModal(false)
       setReportStatus('Page kept.')
     } catch (e) {
-      setError(message(e))
+      setKeepError(message(e))
+    } finally {
+      setKeeping(false)
     }
   }
+
+  const keepRefused = keepError ? (
+    <Text accessibilityLiveRegion="polite" style={{ color: color.danger, fontSize: font.size.md }}>
+      {keepError}
+    </Text>
+  ) : null
 
   const last = messages.at(-1)
   // Worked out once a render, not in every row: the latest reply (its actions show) and the
@@ -1247,9 +1298,10 @@ export function Chat({
             <Button
               variant="secondary"
               label="Keep link"
-              disabled={!linkToKeep.trim()}
+              disabled={!linkToKeep.trim() || keeping}
               onPress={() => void saveLinkAttachment()}
             />
+            {keepRefused}
             <Button variant="quiet" label="Cancel" onPress={() => setAttachModal(false)} />
           </View>
         </View>
@@ -1289,9 +1341,10 @@ export function Chat({
                   you ask.
                 </Text>
               </View>
+              {keepRefused}
               <View style={{ flexDirection: 'row', gap: space.sm }}>
                 <Button variant="secondary" label="Cancel" onPress={() => setFileToKeep(null)} />
-                <Button label="Keep" onPress={() => void saveFileAttachment()} />
+                <Button label="Keep" disabled={keeping} onPress={() => void saveFileAttachment()} />
               </View>
             </View>
           </View>
@@ -1365,7 +1418,10 @@ export function Chat({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Add attachment"
-              onPress={() => setAttachModal(true)}
+              onPress={() => {
+                setKeepError('')
+                setAttachModal(true)
+              }}
               style={{
                 width: 44,
                 height: 44,

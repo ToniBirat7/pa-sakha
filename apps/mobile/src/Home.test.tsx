@@ -122,6 +122,7 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
         Promise.resolve({ id: 'd1', status: 'queued' as const, message: 'Got it.' }),
     ),
     flush: jest.fn(() => Promise.resolve({ waiting: 0, refused: [] as string[] })),
+    sendKept: jest.fn(() => Promise.resolve(0)),
     settle: jest.fn(() => {
       items = [...items, item('i3', 'Call Sita about rent')]
       return Promise.resolve({
@@ -496,6 +497,7 @@ const message = (id: string, role: string, kind: string, text: string): Schemas[
   disclosed: false,
   disclosure: null,
   crisis: false,
+  provider_data: false,
 })
 
 const fact = (id: string, value: string, status = 'active'): Schemas['FactView'] => ({

@@ -121,6 +121,8 @@ export class Session {
   /** A sign-in is stored and Sakha could not be asked whether it still holds: the app opens
    * on it, so what is typed is kept until Sakha is reached (report 29, C2). */
   private unconfirmed = false
+  private sending: Promise<number> | null = null
+  private refusedBack: string[] = []
   /** Called when the API refuses the stored sign-in, so the screen can go to sign-in. */
   onSignedOut: (() => void) | null = null
   private refreshing: Promise<boolean> | null = null
@@ -238,14 +240,30 @@ export class Session {
    * many still wait, and gives back the words of any the API refused for good, so the screen
    * can put them in front of the person instead of dropping them. */
   async flush(): Promise<{ waiting: number; refused: string[] }> {
-    const refused: string[] = []
+    const waiting = await this.sendKept()
+    const refused = this.refusedBack
+    this.refusedBack = []
+    return { waiting, refused }
+  }
+
+  /** Sends what was kept, from any screen (Home does it on launch and whenever the app
+   * comes back in front), one sending at a time; says how many still wait. The words of any
+   * the API refused wait here for the next `flush`, which puts them back in Today's box. */
+  sendKept(): Promise<number> {
+    this.sending ??= this.sendAll().finally(() => {
+      this.sending = null
+    })
+    return this.sending
+  }
+
+  private async sendAll(): Promise<number> {
     for (const kept of await this.waiting()) {
       const answer = await this.deliver(kept)
       if (!answer) break
       await this.change((all) => all.filter((one) => one.id !== kept.id))
-      if (!answer.data) refused.push(kept.text)
+      if (!answer.data) this.refusedBack.push(kept.text)
     }
-    return { waiting: (await this.waiting()).length, refused }
+    return (await this.waiting()).length
   }
 
   /** Sends one kept capture. Null when nobody answered or the API was down or busy, which
@@ -774,7 +792,9 @@ export class Session {
 
   async signOut(): Promise<Status> {
     try {
-      if (this.access) await this.api.POST('/v1/auth/logout')
+      // Through `authed`: an access token that expired while the app was idle is renewed,
+      // or the API never ends this device's sign-in.
+      await this.authed(() => this.api.POST('/v1/auth/logout'))
     } catch {
       // No connection: this phone still lets go of the sign-in and of what it kept.
     }
@@ -795,6 +815,7 @@ export class Session {
   /** Lets go of the sign-in and of everything this phone kept under it. */
   private async letGo(): Promise<void> {
     this.access = null
+    this.refusedBack = []
     this.adult = false
     this.unconfirmed = false
     await this.platform.vault.remove('refresh')
@@ -834,8 +855,11 @@ export class Session {
         // was kept unsent goes with it rather than into their account.
         await this.letGo()
         this.onSignedOut?.()
+        return false
       }
-      return false
+      // The API is down or busy (a 502 behind Funnel, a 429): the sign-in still stands, so
+      // the app opens on what it kept and is not sent back to signing in.
+      throw new Error(failure(response))
     }
     await this.platform.vault.set('refresh', data.refresh_token)
     this.access = data.access_token

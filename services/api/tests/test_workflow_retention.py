@@ -30,7 +30,7 @@ async def test_old_workflow_records_go_and_recent_ones_stay(
     user = await create_account(sessions, keyring)
     async with app.router.lifespan_context(app):
         # A night's consolidation: its record carries the user's id in its id and its input.
-        record = f"night-{user}-2026-10-02"  # the id the nightly sweep gives it
+        record = f"night-{user}-2026-10-02-1960000"  # the id the nightly sweep gives it
         with SetWorkflowID(record):
             assert await workflows.night(str(user), "2026-10-02") is True
 

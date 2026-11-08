@@ -116,6 +116,10 @@ def get_google(request: Request) -> GoogleCalendar:
     return google
 
 
+def maybe_google(request: Request) -> GoogleCalendar | None:
+    return request.app.state.google
+
+
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 ProviderDep = Annotated[AuthProvider, Depends(get_provider)]
 SessionsDep = Annotated[async_sessionmaker[AsyncSession], Depends(get_sessions)]
@@ -126,6 +130,7 @@ LinkTriesDep = Annotated[LinkTries, Depends(get_link_tries)]
 RuntimeDep = Annotated[LlmRuntime, Depends(get_runtime)]
 CookiesDep = Annotated[CookieSealer, Depends(get_cookies)]
 GoogleDep = Annotated[GoogleCalendar, Depends(get_google)]
+MaybeGoogleDep = Annotated[GoogleCalendar | None, Depends(maybe_google)]
 
 
 async def current_principal(

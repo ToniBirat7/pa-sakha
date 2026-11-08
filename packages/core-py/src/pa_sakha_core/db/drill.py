@@ -28,7 +28,7 @@ from pa_sakha_core.db import erasures
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.sealed import BLOB, SEALED
 from pa_sakha_core.db.session import user_session
-from pa_sakha_core.documents import BlobStore, sealed_bytes
+from pa_sakha_core.documents import BlobObject, BlobStore, sealed_bytes
 
 INI = Path(__file__).parents[3] / "alembic.ini"
 SERVING = "pasakha"  # the database in service, never the target of a drill
@@ -86,6 +86,41 @@ async def open_everything(
     return out
 
 
+class ReadOnly:
+    """The blob store in service, read and never changed: a drill's replay reads its records
+    and opens its files, but a deletion it would do again may be of something the service
+    still holds (a record left by a deletion whose process died before its commit), and the
+    drill's database is dropped after."""
+
+    def __init__(self, blobs: BlobStore) -> None:
+        self._blobs = blobs
+        self.left_alone = 0  # writes and deletions the drill would have made
+
+    def put(self, key: str, data: bytes) -> None:
+        del key, data
+        self.left_alone += 1
+
+    def get(self, key: str) -> bytes:
+        return self._blobs.get(key)
+
+    def delete(self, key: str) -> None:
+        del key
+        self.left_alone += 1
+
+    def keys(self, prefix: str) -> list[str]:
+        return self._blobs.keys(prefix)
+
+    def file_users(self) -> list[UUID]:
+        return self._blobs.file_users()
+
+    def objects(self, prefix: str) -> list[BlobObject]:
+        return self._blobs.objects(prefix)
+
+    def delete_user(self, user_id: UUID) -> None:
+        del user_id
+        self.left_alone += 1
+
+
 async def _drill(database: str) -> None:
     from pa_sakha_core.blobs import create_blob_store
     from pa_sakha_core.db.session import create_app_engine, create_sessionmaker
@@ -109,7 +144,7 @@ async def _drill(database: str) -> None:
     try:
         sessions = create_sessionmaker(engine)
         keyring = Keyring(create_key_wrapper(settings))
-        blobs = create_blob_store(settings)
+        blobs = ReadOnly(create_blob_store(settings))
         read, deleted = await erasures.replay(sessions, keyring, blobs)
         print(f"deletions on record: {read}, accounts deleted again: {deleted}")
         read, deleted = await erasures.replay_items(sessions, blobs)
@@ -120,6 +155,7 @@ async def _drill(database: str) -> None:
         finally:
             await reporting.dispose()
         opened = await open_everything(people, sessions, keyring, blobs)
+        print(f"changes to the blob store in service left undone: {blobs.left_alone}")
     finally:
         await engine.dispose()
     rows = sum(opened.rows.values())

@@ -2003,6 +2003,11 @@ export interface components {
             kind: string;
             /** Nudge Id */
             nudge_id: string | null;
+            /**
+             * Provider Data
+             * @description The reply read a connected provider's data: say it with the device's voice
+             */
+            provider_data: boolean;
             /** Role */
             role: string;
             /** Text */

@@ -573,6 +573,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
     })()
     return () => {
       current = false
+      listens.current += 1 // a listen still opening the microphone stops when it opens
       clock.current?.send(api)
       live.current?.close()
       live.current = null

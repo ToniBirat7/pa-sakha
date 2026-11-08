@@ -1,5 +1,6 @@
+import { lookAgainIn } from '@pa-sakha/ts-core'
 import { useCallback, useEffect, useState } from 'react'
-import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native'
+import { AppState, ScrollView, StyleSheet, Switch, Text, View } from 'react-native'
 import { Backdrop } from './Backdrop'
 import { Chat, type ChatSession } from './Chat'
 import { Connections, type ConnectionsSession } from './Connections'
@@ -28,7 +29,14 @@ export type SessionLike = TodaySession &
   VoiceSession &
   Pick<
     Session,
-    'restore' | 'signIn' | 'confirmAdult' | 'signOut' | 'deleteAccount' | 'onSignedOut' | 'legalUrl'
+    | 'restore'
+    | 'signIn'
+    | 'confirmAdult'
+    | 'signOut'
+    | 'deleteAccount'
+    | 'onSignedOut'
+    | 'legalUrl'
+    | 'sendKept'
   >
 
 /** Text shared to Sakha or a tap on the quick settings tile (src/incoming.ts). */
@@ -143,6 +151,39 @@ export function Home({
   }, [session])
 
   useEffect(() => inbox?.listen(() => setArrivals((n) => n + 1)), [inbox])
+
+  // What was written while Sakha was out of reach is sent from whatever screen is open: on
+  // launch, whenever the app comes back in front, and now and then while any of it waits,
+  // never giving up while the app is open.
+  useEffect(() => {
+    if (view !== 'main') return
+    let looks = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let stopped = false
+    const send = () => {
+      clearTimeout(timer)
+      session
+        .sendKept()
+        .then((waiting) => {
+          if (stopped || waiting === 0) {
+            looks = 0
+            return
+          }
+          timer = setTimeout(send, lookAgainIn(looks))
+          looks += 1
+        })
+        .catch(() => {})
+    }
+    send()
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') send()
+    })
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+      sub.remove()
+    }
+  }, [view, session])
 
   const ready = view === 'main' && onboarded === true
   useEffect(() => {

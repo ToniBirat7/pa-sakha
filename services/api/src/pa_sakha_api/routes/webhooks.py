@@ -18,7 +18,8 @@ from pydantic import BaseModel
 
 from pa_sakha_api import workflows
 from pa_sakha_api.auth import PROVIDER
-from pa_sakha_api.deps import BlobsDep, KeyringDep, SessionsDep, SettingsDep
+from pa_sakha_api.deps import BlobsDep, KeyringDep, MaybeGoogleDep, SessionsDep, SettingsDep
+from pa_sakha_core.connectors import calendar
 from pa_sakha_core.connectors.calendar import channel_owner
 from pa_sakha_core.db import erasures
 from pa_sakha_core.db.accounts import find_identity
@@ -54,6 +55,7 @@ async def workos_webhook(
     sessions: SessionsDep,
     keyring: KeyringDep,
     blobs: BlobsDep,
+    google: MaybeGoogleDep,
     signature: Annotated[str, Header(alias="WorkOS-Signature")] = "",
 ) -> Received:
     if settings.workos_webhook_secret is None:
@@ -67,6 +69,7 @@ async def workos_webhook(
     if event.get("event") == "user.deleted" and isinstance(subject, str):
         user_id = await find_identity(sessions, PROVIDER, subject)
         if user_id is not None:  # None: already deleted, here or through DELETE /v1/me
+            await calendar.let_go(sessions, keyring, google, user_id)
             await erasures.erase(sessions, keyring, blobs, user_id)
             await workflows.forget_owner(user_id)
             await asyncio.to_thread(blobs.delete_user, user_id)

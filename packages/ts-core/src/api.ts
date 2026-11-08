@@ -53,10 +53,17 @@ export function withinLimit(base: typeof fetch): typeof fetch {
     const late = new Error('Sakha did not answer in time.')
     late.name = 'TimeoutError'
     const timer = setTimeout(() => stop.abort(late), limit)
+    // The caller's own signal still stops the request (a voice cut short, a barge-in):
+    // openapi-fetch puts it in the Request, and the timer's signal alone replaced it.
+    const theirs = init?.signal ?? (input instanceof Request ? input.signal : undefined)
+    const passOn = () => stop.abort(theirs?.reason)
+    if (theirs?.aborted) passOn()
+    else theirs?.addEventListener('abort', passOn, { once: true })
     try {
       return await base(input, { ...init, signal: stop.signal })
     } finally {
       clearTimeout(timer)
+      theirs?.removeEventListener('abort', passOn)
     }
   }
 }

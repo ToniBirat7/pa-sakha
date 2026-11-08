@@ -103,6 +103,7 @@ export function TalkPill({
   const wave = useRef<WaveHandle>(null)
   const voice = useRef<TalkVoice | null>(null)
   const mic = useRef<Microphone | null>(null)
+  const openings = useRef(0) // which opening of Talk is the current one (`start`)
   const player = useRef<Player | null>(null)
   const reading = useRef<Speaking | null>(null)
   // The turn's voice levels in its own time (`level` events); applied as the player reaches
@@ -226,6 +227,10 @@ export function TalkPill({
   )
 
   const start = useCallback(async () => {
+    // Each opening has its number, and one the person ended while it awaited (End, leaving
+    // the chat) stops at its next step: no socket or microphone is left open with no pill.
+    const mine = ++openings.current
+    const ended = () => mine !== openings.current
     setTrouble('')
     show('opening')
     const events: TalkEvents = {
@@ -279,6 +284,7 @@ export function TalkPill({
       },
       reconnecting: () => show('opening'),
       closed: (code) => {
+        if (ended()) return // an opening the person ended: the current one is not touched
         void mic.current?.stop()
         mic.current = null
         voice.current = null
@@ -300,25 +306,41 @@ export function TalkPill({
     } catch {
       talk = null
     }
+    if (ended()) {
+      talk?.close()
+      return
+    }
     if (!talk) {
       given.current.onUnavailable()
       return
     }
     voice.current = talk
     overSakha.current = (await session.bargeIn?.()) ?? false
+    if (ended()) {
+      talk.close()
+      return
+    }
+    let opened: Awaited<ReturnType<typeof openMicrophone>>
     try {
-      mic.current = await openMicrophone((pcm) => {
+      opened = await openMicrophone((pcm) => {
         if (paused.current) return
         // While Sakha speaks, silence in place of the microphone: its own voice is not heard.
         talk.frame(sounding() && !overSakha.current ? new ArrayBuffer(pcm.byteLength) : pcm)
       })
     } catch (e) {
       talk.close()
+      if (ended()) return
       voice.current = null
       setTrouble(e instanceof Error ? e.message : 'The microphone could not start.')
       setPhase('trouble')
       return
     }
+    if (ended()) {
+      void opened.stop()
+      talk.close()
+      return
+    }
+    mic.current = opened
     talk.start()
   }, [play, quiet, read, session, settle, show, sounding, watchEnd])
 
@@ -326,6 +348,7 @@ export function TalkPill({
     if (!armed) return
     void start()
     return () => {
+      openings.current += 1
       voice.current?.close()
       voice.current = null
       void mic.current?.stop()
