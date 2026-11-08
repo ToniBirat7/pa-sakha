@@ -54,6 +54,11 @@ export function Pill() {
       setStatus(now)
       // Unreachable, the pill still takes a capture: no card is shown then.
       if (viewFor(now) === 'capture') setAsked(await native.questions().catch(() => []))
+      else {
+        // Signed out: nothing of the last person's stays for whoever signs in next.
+        setAsked([])
+        setGiven('')
+      }
     } catch (e) {
       setNote(String(e))
     }
@@ -160,6 +165,7 @@ export function Pill() {
     setNote('')
     try {
       setStatus(await work())
+      void refresh() // signed in or confirmed: their own cards, not a stale list
     } catch (e) {
       setNote(String(e))
     } finally {

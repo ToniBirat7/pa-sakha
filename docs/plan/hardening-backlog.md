@@ -155,3 +155,35 @@ A crash run of 30 people (`crash_run.py --people 30`) found nothing lost and not
 | N39 | A plan queued twice left a "held" task row the person sees | done |
 | N40 | An answer after midnight to the evening's check-in did not count as answering it | done: yesterday's, made within twelve hours |
 | N41 | Speech and voice timings have no per-person rate limit while the beta's caps are off | open: matters only after a token leaks; wants a counted table as links have |
+
+## Review of 2026-11-10, early: uploads and links, the agent's guard, the desktop pill and operations
+
+Three more read-only reviews: uploaded files, links and pictures; the guard, approvals, refs and provider data in a turn; the desktop pill, alerting and the hourly watch.
+24 findings, each read in the code before it was fixed or put here.
+
+| # | What | State |
+|---|---|---|
+| P1 | A file named in Devanagari, or a link whose page has a Nepali title, could never be downloaded: the header is Latin-1, and the route answered 500 | done: an ASCII `filename` and RFC 6266's `filename*` |
+| P2 | Uploads had no daily limit: one account could fill the disk the database shares | done: 100 files and 200 MB a day |
+| P3 | A web page's title reached the model whole, invisible characters and all | done: cleaned by `visible` and cut to 200 characters in `read_file` |
+| P4 | `read_link` took an address from Talk's front's copy of what was said, which a search can steer | done: a tainted turn's text gives no address (`chat.address_source`) |
+| P5 | A message sent again with its id got its first reply back without `provider_data`, so the phone's Read aloud could hand the calendar to the cloud voice | done |
+| P6 | A refused call the model was told to answer again showed it a row's id, which it was asked to cite | done: the retry passes through the turn's refs |
+| P7 | An action's card approved in the day after a crisis ran, though actions stop then | done: the card waits, and saying no is always taken |
+| P8 | One alert from the hourly watch kept a new, worse finding quiet for six hours | done: a key for each kind of finding |
+| P9 | A watch that failed every hour told nobody: DBOS logged it under its own name | done: logged where alerts are read |
+| P10 | The desktop pill showed the last person's question card, and their refused words, to whoever signed in next | done |
+| P11 | Signing out of the desktop pill after an idle hour left the sign-in alive at the server for 90 days | done: a refused token is refreshed and the sign-out sent again |
+| P12 | A `/v1/me` that failed after the pill woke asked for the 18+ and notice again | done: what was known stands |
+| P13 | Calendar data outlives its run through a question card, an approved card and the research tool, and can reach a training endpoint | open: the next batch |
+| P14 | PDFs are read and drawn in the API process, under a lock with no wait limit, holding a thread of the shared pool each | open: the next batch |
+| P15 | The turn service level counts a message as missed when the person wrote again before its reply | open: the next batch |
+| P16 | Each try at reading a picture opens a task row, and the sweep can read a picture the upload's own workflow is reading | open |
+| P17 | The reader child processes inherit the API's environment and can leave grandchildren | open |
+| P18 | One slow or dense page loses a whole PDF's text | open |
+| P19 | An audit row is written after the action commits, so a cut-off turn can leave an action with none | open: wants the audit in the action's own transaction |
+| P20 | Deleting your own document keeps what was learned from it, and its text in the event | open: the founder's (it is what the docstring promises) |
+| P21 | A rolled-back upload deletes its S3 bytes on the event loop's thread | open: low; the blob sweep collects them too |
+| P22 | A picture not read within a day is never read, and the documents tool still says it will be | open |
+| P23 | The desktop pill holds its session lock while it sends what it kept, so a hung API keeps a new capture busy for a minute | open |
+| P24 | The desktop capability grants all of `core:default`, more than the pill uses | open: wants a run of the pill to check what it needs |

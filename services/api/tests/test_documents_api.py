@@ -54,6 +54,43 @@ async def test_upload_list_download_and_delete_a_document(api: Api) -> None:
     assert ".document." in left[0].name and left[0].name.endswith(body["id"])
 
 
+async def test_a_file_named_in_devanagari_comes_back_with_its_name(api: Api) -> None:
+    headers = await api.adult("user_with_a_nepali_file")
+    sent = await api.client.post(
+        "/v1/documents",
+        headers=headers,
+        data={"timezone": KTM, "mine": "false"},
+        files={"file": ("बिल.txt", b"Bill: NPR 900.", "text/plain")},
+    )
+    assert sent.status_code == 200, sent.text
+    got = await api.client.get(f"/v1/documents/{sent.json()['id']}/file", headers=headers)
+    assert got.status_code == 200, got.text
+    assert got.headers["content-disposition"] == (
+        "attachment; filename=\"___.txt\"; filename*=UTF-8''%E0%A4%AC%E0%A4%BF%E0%A4%B2.txt"
+    )
+
+
+async def test_uploads_stop_for_the_day_at_their_limit(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(documents_route, "UPLOADED_A_DAY", 2)
+    headers = await api.adult("user_who_uploads_a_lot")
+
+    async def send(name: str) -> int:
+        sent = await api.client.post(
+            "/v1/documents",
+            headers=headers,
+            data={"timezone": KTM, "mine": "false"},
+            files={"file": (name, b"a note", "text/plain")},
+        )
+        return sent.status_code
+
+    assert [await send("a.txt"), await send("b.txt"), await send("c.txt")] == [200, 200, 429]
+    monkeypatch.setattr(documents_route, "UPLOADED_A_DAY", 100)
+    monkeypatch.setattr(documents_route, "UPLOADED_BYTES_A_DAY", len(b"a note") * 3 - 1)
+    assert await send("d.txt") == 429
+
+
 def _files(root: Path, named: str = "*") -> list[Path]:
     return [path for path in root.rglob(named) if path.is_file()]
 

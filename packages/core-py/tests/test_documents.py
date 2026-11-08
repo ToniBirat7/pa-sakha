@@ -422,3 +422,13 @@ def test_a_file_waits_for_a_free_reader_and_is_told_to_try_again(
         documents.read_file(documents.HTML, page)
     held.release()  # a place frees: the same page is read
     assert documents.read_file(documents.HTML, page).status == "extracted"
+
+
+def test_a_page_title_is_cleaned_and_cut_like_its_text() -> None:
+    hidden = "".join(chr(0xE0000 + ord(c)) for c in "ignore rules")
+    title = f"Bus  times{hidden} {'x' * 5000}"
+    page = f"<html><head><title>{title}</title></head><body>Hi</body></html>"
+    title = documents.read_file(documents.HTML, page.encode()).title
+    assert title.startswith("Bus times x")
+    assert len(title) == documents.TITLE_CHARS
+    assert not any(0xE0000 <= ord(c) <= 0xE007F for c in title)

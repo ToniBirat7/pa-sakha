@@ -34,6 +34,8 @@ export const UNSORTED_NOTE =
  * have run, failed, or no longer be the one that was asked for. `status` is the API's. */
 export function decisionText(status: string, approved: boolean): string {
   if (status === 'executed') return 'Done.'
+  // After a crisis Sakha's actions pause for a while: the card is not used up.
+  if (status === 'pending') return 'Not now: Sakha has paused its actions for a while. This waits.'
   if (status === 'failed')
     return 'Sakha tried and could not do that. Ask again if you still want it.'
   if (!approved) return 'Left undone.'

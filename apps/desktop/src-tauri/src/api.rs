@@ -335,13 +335,14 @@ impl Api {
         Self::json(response).await
     }
 
-    pub async fn sign_out(&self, access: &str) {
-        let _ = self
+    pub async fn sign_out(&self, access: &str) -> Result<(), ApiError> {
+        let response = self
             .http
             .post(self.url("/v1/auth/logout"))
             .bearer_auth(access)
             .send()
-            .await;
+            .await?;
+        Self::done(response)
     }
 }
 

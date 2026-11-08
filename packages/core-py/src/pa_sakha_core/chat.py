@@ -671,6 +671,7 @@ async def _answered(
         held=reply.kind == "held",
         approvals=content.approvals,
         tainted=content.tainted,
+        provider_data=content.theirs_to_hear,
     )
 
 
@@ -734,7 +735,7 @@ def _agent_tools(
                     # turn; a second such call gets the plain refusal, which cannot loop.
                     if (outcome.reason or "").startswith(TAKEN_BACK) and tool.name not in retried:
                         retried.add(tool.name)
-                        raise ModelRetry(f"Not done: {outcome.reason}.")
+                        raise ModelRetry(refs.shorten(f"Not done: {outcome.reason}."))
                     return f"Not allowed: {outcome.reason}."
                 case "failed":
                     return "That did not work."
@@ -1310,6 +1311,14 @@ _in_hand: set[UUID] = set()
 _ALONE: ContextVar[bool] = ContextVar("alone", default=False)
 
 
+def address_source(text: str, tainted: bool) -> str:
+    """The turn's text when it is the person's own, the only place `read_link` takes an address
+    from: a card's answer is the question and options a model wrote ("Q: ...\nA: ..."), and a
+    tainted turn's text may be a model's copy that someone else's words steered (Talk's front
+    after a search) or an answer to a card such a turn asked."""
+    return "" if tainted or is_card_answer(text) else text
+
+
 async def take_turn(
     runtime: LlmRuntime,
     sessions: async_sessionmaker[AsyncSession],
@@ -1550,9 +1559,7 @@ async def _turn(
         tools = user_tools(
             sessions, keyring, user_id, timezone, now=now, hide_sensitive=guarded,
             research=runtime.research, ran=ran, registry_version=runtime.registry.version,
-            # The user's own words: forwarded content is apart, and a card's answer is the
-            # question and options a model wrote ("Q: ...\nA: ..."), so it gives no address.
-            given="" if is_card_answer(text) else text,
+            given=address_source(text, tainted),
             # Not on a card's answer: the person chose, which is what asking was for.
             conflicts=[]
             if is_card_answer(text)

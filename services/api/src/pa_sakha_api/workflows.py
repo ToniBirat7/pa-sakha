@@ -16,6 +16,7 @@ import asyncio
 import contextlib
 import logging
 import math
+import re
 from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -837,11 +838,13 @@ async def check_levels() -> int:
 
 
 async def _tell(watch: str, lines: list[str]) -> None:
-    """One alert for a watch's findings, and not again while it goes on finding them
-    (`alerting.GAP_S`)."""
+    """One alert for a watch's findings, and not again while it goes on finding the same ones
+    (`alerting.GAP_S`); a finding of a new kind goes out at once. A finding's kind is its line
+    with the figures taken out, which change every hour."""
     alerts = _get().alerts
     if alerts is not None and lines:
-        await alerts.tell("\n".join([f"{watch}:", *lines]), key=watch)
+        kinds = [f"{watch}: {re.sub(r'[0-9]+', '#', line)}" for line in lines]
+        await alerts.tell("\n".join([f"{watch}:", *lines]), keys=kinds)
 
 
 @DBOS.workflow()
@@ -849,9 +852,15 @@ async def provider_watch(scheduled_at: datetime, context: object) -> None:
     """Hourly: the `python -m pa_sakha_core.ops health --check` and `levels --check` alerts,
     as log warnings."""
     del scheduled_at, context
-    await check_providers()
-    if await DBOS.patch_async("service-levels"):
-        await check_levels()
+    try:
+        await check_providers()
+        if await DBOS.patch_async("service-levels"):
+            await check_levels()
+    except Exception as exc:
+        # DBOS logs it under its own logger, which reaches nobody: a watch that cannot look
+        # says so where alerts are read.
+        log.error("the provider watch failed: %s", type(exc).__name__)
+        raise
 
 
 @DBOS.step()

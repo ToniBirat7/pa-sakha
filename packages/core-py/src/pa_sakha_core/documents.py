@@ -257,12 +257,20 @@ def read_file(mime: str, data: bytes) -> Reading:
         return Reading([], "failed", 0)
     cleaned = [(page, *visible(page.text)) for page in pages]
     hidden = sum(page.hidden + removed for page, _, removed in cleaned)
+    # A page's title is someone else's words too, and goes to a model whole (`read_link`).
     pages = [
-        Page(page.number, text[:MAX_PAGE_CHARS], page.hidden, page.title)
+        Page(page.number, text[:MAX_PAGE_CHARS], page.hidden, _title(page.title))
         for page, text, _ in cleaned
     ]
     status = "extracted" if any(page.text.strip() for page in pages) else "no_text"
     return Reading(pages, status, hidden)
+
+
+TITLE_CHARS = 200  # of a web page's own title
+
+
+def _title(title: str) -> str:
+    return " ".join(visible(title)[0].split())[:TITLE_CHARS]
 
 
 async def read_document(mime: str, data: bytes) -> Reading:

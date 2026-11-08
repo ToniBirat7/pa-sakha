@@ -26,6 +26,7 @@ describe('what a person is told when a request fails', () => {
   it('says how an approved or rejected action ended', () => {
     expect(decisionText('executed', true)).toBe('Done.')
     expect(decisionText('failed', true)).toMatch(/could not do that/)
+    expect(decisionText('pending', true)).toMatch(/paused its actions/)
     expect(decisionText('denied', false)).toBe('Left undone.')
     expect(decisionText('denied', true)).toMatch(/expired or changed/)
   })

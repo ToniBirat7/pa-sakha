@@ -6,7 +6,7 @@ arguments; nothing else can be approved.
 """
 
 from dataclasses import asdict
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Any
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -18,6 +18,7 @@ from pydantic import BaseModel, field_validator
 from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, SessionsDep
 from pa_sakha_core.agent.guard import AUDIT_SHOWN, audit_trail, pending_actions, settle
 from pa_sakha_core.agent.tools import user_tools
+from pa_sakha_core.chat import recent_crisis
 from pa_sakha_core.db.session import user_session
 
 router = APIRouter(tags=["approvals"])
@@ -46,6 +47,9 @@ class DecisionIn(BaseModel):
         except ZoneInfoNotFoundError, ValueError:
             raise ValueError("unknown time zone") from None
         return value
+
+
+PAUSED = "actions are paused for now: this waits"
 
 
 class DecisionOut(BaseModel):
@@ -81,6 +85,13 @@ async def decide_pending(
     sessions: SessionsDep,
     keyring: KeyringDep,
 ) -> DecisionOut:
+    if body.approve:
+        # After a crisis, Sakha's actions stop for a while (ADR 0011), a card made before it
+        # too: it stays to be approved later. Saying no is always taken.
+        async with user_session(sessions, principal.user_id) as db:
+            paused = await recent_crisis(db, principal.user_id, datetime.now(UTC))
+        if paused:
+            return DecisionOut(status="pending", reason=PAUSED, result=None)
     # The action runs in the time zone its card was made in, so "tomorrow at 9" on the card
     # is still that; the approving device's zone only stands in for cards that recorded none.
     outcome = await settle(

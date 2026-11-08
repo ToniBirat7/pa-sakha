@@ -3,6 +3,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_api.auth import PROVIDER
+from pa_sakha_api.routes.approvals import PAUSED
 from pa_sakha_core.agent.guard import Guard
 from pa_sakha_core.agent.policy import Session
 from pa_sakha_core.agent.quarantine import Quarantine
@@ -56,3 +57,29 @@ async def test_an_approval_card_shows_the_exact_call_and_runs_only_on_approval(
     assert [a["outcome"] for a in newest] == ["executed"]
     assert (await api.client.get("/v1/audit?limit=0", headers=headers)).status_code == 422
     assert (await api.client.get("/v1/audit?limit=501", headers=headers)).status_code == 422
+
+
+async def test_a_card_waits_while_actions_are_paused_after_a_crisis(
+    api: Api, sessions: Sessions, keyring: Keyring
+) -> None:
+    headers = await api.adult("user_in_crisis")
+    user = await find_identity(sessions, PROVIDER, "user_in_crisis")
+    assert user is not None
+    tools = user_tools(sessions, keyring, user, "Asia/Kathmandu")
+    q = Quarantine()
+    q.put(Email(subject="Pay the plumber"))
+    guard = Guard(tools, sessions, keyring, user, Session(tools=frozenset(t.name for t in tools)))
+    assert (await guard.call("add_item", {"title": "$q1.subject"}, q)).status == "pending"
+    crisis = await api.client.post(
+        "/v1/chat", headers=headers, json={"text": "मर्न मन छ", "timezone": "Asia/Kathmandu"}
+    )
+    assert crisis.json()["crisis"]
+    (card,) = (await api.client.get("/v1/approvals", headers=headers)).json()
+    body = {"approve": True, "timezone": "Asia/Kathmandu"}
+    decided = await api.client.post(f"/v1/approvals/{card['id']}", headers=headers, json=body)
+    assert decided.json() == {"status": "pending", "reason": PAUSED, "result": None}
+    assert (await api.client.get("/v1/items", headers=headers)).json() == []
+    assert len((await api.client.get("/v1/approvals", headers=headers)).json()) == 1
+    body["approve"] = False
+    refused = await api.client.post(f"/v1/approvals/{card['id']}", headers=headers, json=body)
+    assert refused.json()["status"] == "denied"

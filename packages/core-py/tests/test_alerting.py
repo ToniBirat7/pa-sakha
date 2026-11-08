@@ -45,6 +45,19 @@ async def test_a_fault_that_goes_on_alerts_once_until_the_gap_has_passed() -> No
     ]
 
 
+async def test_a_new_finding_is_not_hidden_by_one_that_goes_on() -> None:
+    phone, clock = Phone(), Clock()
+    alerts = Alerts(phone, clock=clock)
+    assert await alerts.tell("slot 3 at 82%", keys=["slot # at #%"])
+    clock.now = 3600
+    assert not await alerts.tell("slot 3 at 85%", keys=["slot # at #%"])
+    both = ["slot # at #%", "fast: # of # unanswered"]
+    assert await alerts.tell("slot 3 at 88%\nfast: 0 of 40 unanswered", keys=both)
+    clock.now = 2 * 3600
+    assert not await alerts.tell("slot 3 at 90%\nfast: 0 of 41 unanswered", keys=both)
+    assert len(phone.told) == 2
+
+
 async def test_many_different_faults_in_an_hour_do_not_become_a_flood() -> None:
     phone, clock = Phone(), Clock()
     alerts = Alerts(phone, hourly=3, clock=clock)

@@ -10,6 +10,7 @@ import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
+from urllib.parse import quote
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -74,7 +75,13 @@ def _busy(exc: Exception) -> HTTPException:
     )
 
 
-@router.post("/v1/documents", responses={413: {}, 415: {}})
+# What one person may upload in a day: the blobs sit on a disk the database shares locally, and
+# every file costs a read.
+UPLOADED_A_DAY = 100
+UPLOADED_BYTES_A_DAY = 200 * 1024 * 1024
+
+
+@router.post("/v1/documents", responses={413: {}, 415: {}, 429: {}})
 async def upload(
     file: UploadFile,
     timezone: Annotated[str, Form()],
@@ -93,6 +100,16 @@ async def upload(
     data = await file.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "files up to 10 MB for now")
+    async with user_session(sessions, principal.user_id) as db:
+        count, size = (
+            await db.execute(
+                select(func.count(), func.coalesce(func.sum(Attachment.size), 0)).where(
+                    Attachment.created_at > datetime.now(UTC) - timedelta(days=1)
+                )
+            )
+        ).one()
+    if count >= UPLOADED_A_DAY or size + len(data) > UPLOADED_BYTES_A_DAY:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "That is enough for today.")
     mime = (file.content_type or "").split(";")[0].strip()
     try:
         reading = await read_document(mime, data)  # before the session: it can take seconds
@@ -211,12 +228,22 @@ async def download(
         views = {v.id: v for v in await list_documents(db, keyring, principal.user_id)}
     view = views[document_id]
     # An attachment, never rendered inline: someone else's file must not run in our origin.
-    safe = "".join(ch if ch.isalnum() or ch in "._- " else "_" for ch in view.name)[:100]
-    headers = {
-        "Content-Disposition": f'attachment; filename="{safe}"',
-        "X-Content-Type-Options": "nosniff",
-    }
+    headers = {"Content-Disposition": _attachment(view.name), "X-Content-Type-Options": "nosniff"}
     return Response(data, media_type=view.mime, headers=headers)
+
+
+NAME_CHARS = 100  # of a file's name in the download's header
+
+
+def _attachment(name: str) -> str:
+    """The download's name: a header is Latin-1, so a name in Devanagari goes as RFC 6266's
+    `filename*` beside an ASCII stand-in for the clients that read only `filename`."""
+    name = name[:NAME_CHARS]
+    plain = "".join(c if c.isascii() and (c.isalnum() or c in "._- ") else "_" for c in name)
+    header = f'attachment; filename="{plain.strip() or "document"}"'
+    if plain != name:
+        header += f"; filename*=UTF-8''{quote(name, safe='')}"
+    return header
 
 
 @router.delete("/v1/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT)

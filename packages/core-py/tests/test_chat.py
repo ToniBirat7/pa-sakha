@@ -1667,6 +1667,9 @@ async def test_an_item_with_a_value_memory_replaced_is_not_added_and_the_answer_
     result = await take_turn(runtime, sessions, keyring, user, said, KTM, now=NOW)
     assert result.reply == "I have Hari in Pokhara. Is he back in Butwal?"
     assert len(seen) == 1 and "Pokhara" in seen[0] and "remember_fact" in seen[0]
+    # The fact it cites is a ref, as everywhere the model reads: never the row's id.
+    assert re.search(r"\[r\d+\]", seen[0])
+    assert not re.search(r"[0-9a-f]{8}-[0-9a-f]{4}-", seen[0])
     async with user_session(sessions, user) as db:
         assert list(await db.scalars(select(Item))) == []
 
@@ -1757,7 +1760,9 @@ async def test_a_write_the_model_says_goes_against_memory_does_not_run(
     said = "Sunil owes me 5000 rupees, right? Add a task to collect it on Saturday."
     result = await take_turn(runtime, sessions, keyring, user, said, KTM, now=NOW)
     assert result.reply == "I have 3,500 rupees, not 5,000. Which is right?"
-    assert seen and all(f"goes against what you know: [{known.fact_id}]" in s for s in seen)
+    # Named as the ref the model reads it by, never as the row's id (P6).
+    assert seen and all(re.search(r"goes against what you know: \[r\d+\]", s) for s in seen)
+    assert not any(str(known.fact_id) in s for s in seen)
     async with user_session(sessions, user) as db:
         assert list(await db.scalars(select(Item))) == []
         (fact,) = await db.scalars(select(Fact))
@@ -2281,3 +2286,50 @@ def test_a_reply_that_read_the_calendar_is_never_given_to_a_cloud_voice() -> Non
     assert not MessageContent(text="Rent first.").theirs_to_hear
     stored = MessageContent.model_validate_json('{"text": "kept before", "tainted": true}')
     assert stored.provider_data is None and stored.theirs_to_hear
+
+
+def test_a_link_is_read_only_from_the_persons_own_words() -> None:
+    asked = "Read https://news.example/today for me"
+    assert chat.address_source(asked, tainted=False) == asked
+    # Talk's front copied an address a search planted: the turn runs tainted, and gives none.
+    assert chat.address_source(asked, tainted=True) == ""
+    assert chat.address_source("Q: Which page?\nA: https://news.example/today", tainted=False) == ""
+
+
+async def test_a_reply_that_read_the_calendar_says_so_when_sent_again(
+    sessions: Sessions, keyring: Keyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A phone whose stream broke sends the message again with its id: the first reply comes
+    back still marked as the calendar's, so no cloud voice says it."""
+    from types import SimpleNamespace
+
+    from pa_sakha_core.agent import tools as agent_tools
+
+    async def events_on(*_: object) -> list[SimpleNamespace]:
+        return [SimpleNamespace(line=lambda: "10:00 Standup with Prakash")]
+
+    monkeypatch.setattr(agent_tools, "events_on", events_on)
+    user = await create_account(sessions, keyring)
+    sent = uuid7()
+
+    def plan(prompt: str, results: list[str]) -> tuple[list[Any], dict[str, Any]]:
+        if not results:
+            return [("calendar_for", {"day": NOW.date().isoformat()})], {}
+        return [], {"reply": "Standup at 10."}
+
+    script = Script(plan)
+    first, again = [
+        await take_turn(
+            _runtime(sessions, script),
+            sessions,
+            keyring,
+            user,
+            "What is on today?",
+            KTM,
+            now=NOW,
+            client_id=sent,
+        )
+        for _ in range(2)
+    ]
+    assert len(script.prompts) == 1
+    assert first.provider_data and again.provider_data

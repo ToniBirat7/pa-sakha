@@ -184,10 +184,17 @@ async fn access(state: &AppState, session: &mut Session) -> Result<String, ApiEr
     };
     remember("refresh", &tokens.refresh_token);
     session.access = Some(tokens.access_token.clone());
-    session.adult = state.api.adult(&tokens.access_token).await.unwrap_or(false);
-    if session.adult {
-        keep_adult(true);
-    }
+    session.adult = match state.api.adult(&tokens.access_token).await {
+        Ok(adult) => {
+            if adult {
+                keep_adult(true);
+            }
+            adult
+        }
+        // A `/v1/me` that did not answer (asleep, the network back a moment ago) says nothing
+        // of their age: what was known stands, rather than the 18+ screen for an hour.
+        Err(_) => remembered("adult").is_some(),
+    };
     Ok(tokens.access_token)
 }
 
@@ -595,8 +602,17 @@ fn kept_on_screen(top: i32, height: u32, area_top: i32, area_height: u32) -> Opt
 async fn sign_out(app: AppHandle, state: State<'_, AppState>) -> Result<Status, String> {
     {
         let mut session = state.session.lock().await;
-        if let Some(token) = session.access.take() {
-            state.api.sign_out(&token).await;
+        // A token past its hour is refused, and the sign-in would live on at the server for
+        // its refresh token's 90 days: then a fresh token from the refresh token signs out.
+        let first = match session.access.take() {
+            Some(token) => state.api.sign_out(&token).await,
+            None => Err(ApiError::Unauthorized),
+        };
+        if matches!(first, Err(ApiError::Unauthorized)) {
+            if let Ok(fresh) = access(&state, &mut session).await {
+                let _ = state.api.sign_out(&fresh).await;
+            }
+            session.access = None;
         }
         forget("refresh");
         forget("adult");

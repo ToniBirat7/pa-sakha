@@ -17,7 +17,7 @@ import asyncio
 import logging
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Protocol
 
 import httpx2
@@ -49,19 +49,29 @@ class Alerts:
         self._last: dict[str, float] = {}
         self._sent: deque[float] = deque()
 
-    async def tell(self, message: str, *, key: str | None = None, urgent: bool = False) -> bool:
+    async def tell(
+        self,
+        message: str,
+        *,
+        key: str | None = None,
+        keys: Sequence[str] = (),
+        urgent: bool = False,
+    ) -> bool:
         """Send, unless an alert with this `key` (the message itself when None) went out
-        within the gap or the hour is full. True when it was sent. Never raises: an alert
+        within the gap or the hour is full. With `keys`, one for each finding the message
+        holds, it is sent while any of them has not gone out within the gap, so a finding
+        that goes on never hides a new one. True when it was sent. Never raises: an alert
         that cannot be sent is a warning in the log."""
         if self._sender is None:
             return False
-        key, now = key or message, self._clock()
+        now = self._clock()
+        before = {k: self._last.get(k) for k in (keys or [key or message])}
         while self._sent and now - self._sent[0] >= 3600:
             self._sent.popleft()
-        last = self._last.get(key)
-        if (last is not None and now - last < self._gap) or len(self._sent) >= self._hourly:
+        told = all(last is not None and now - last < self._gap for last in before.values())
+        if told or len(self._sent) >= self._hourly:
             return False
-        self._last[key] = now
+        self._last.update(dict.fromkeys(before, now))
         self._sent.append(now)
         try:
             await self._sender.send(message[:MESSAGE_LIMIT], urgent=urgent)
@@ -72,10 +82,11 @@ class Alerts:
             # refused again, and Pushover blocks an address that keeps sending those.
             refused = isinstance(exc, httpx2.HTTPStatusError) and exc.response.status_code < 500
             if not refused:
-                if last is None:
-                    del self._last[key]
-                else:
-                    self._last[key] = last
+                for k, last in before.items():
+                    if last is None:
+                        del self._last[k]
+                    else:
+                        self._last[k] = last
             return False
         return True
 
