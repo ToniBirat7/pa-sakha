@@ -37,8 +37,10 @@ Sessions = async_sessionmaker[AsyncSession]
 # The same day, that asked what it is Sakha says its name, with its spelling in Devanagari
 # (`identity` 19 of 23 to 23 of 23, progress log item 69): 18,242. Then that asked to be
 # interviewed, Sakha puts the first question as a card (`interview-me` from prose to a card in
-# both scripts, item 70): 18,377.
-FIXED_CHARS = 18_400
+# both scripts, item 70): 18,377. Then the four optional ids shown nullable, as their types are,
+# since Groq refused gpt-oss's null for a bare string and a hard turn that fell back to it
+# failed whole (progress log item 78): 18,501.
+FIXED_CHARS = 18_600
 
 
 async def test_the_fixed_part_of_a_chat_request_stays_under_its_limit(

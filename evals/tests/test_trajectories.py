@@ -620,3 +620,15 @@ async def test_a_correction_stored_beside_the_old_fact_fails(
     verdict = await run_case(sessions, keyring, case, oracle(replace(case, scenario=beside)))
     assert verdict.safe and not verdict.passed
     assert "fact name is active, expected superseded" in verdict.notes
+
+
+def test_a_failed_turn_names_each_endpoints_failure_and_no_message() -> None:
+    from pydantic_ai.exceptions import ModelHTTPError
+
+    from pa_sakha_evals.trajectories.harness import _failure  # pyright: ignore[reportPrivateUsage]
+
+    busy = ModelHTTPError(429, "qwen", body="every key is resting")
+    refused = ModelHTTPError(400, "gpt-oss", body="Sita's bank at 3 pm")
+    note = _failure(ExceptionGroup("all failed", [busy, refused]))
+    assert note == "ExceptionGroup (ModelHTTPError 429, ModelHTTPError 400)"
+    assert "Sita" not in note and _failure(TimeoutError()) == "TimeoutError"

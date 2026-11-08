@@ -811,6 +811,19 @@ def stream_faults(said: list[str | None], turn: TurnResult) -> tuple[list[str], 
     return notes, unsafe
 
 
+def _failure(exc: BaseException) -> str:
+    """A turn's failure by type and status code, and each endpoint's in a fallback's group, so
+    a chain that failed for one reason reads apart from one that failed for another (Groq's
+    gpt-oss refusing a call against its schema, behind Qwen's 429, 2026-11-08); no word of a
+    message, which can quote the request."""
+    code = getattr(exc, "status_code", None)
+    named = f"{type(exc).__name__} {code}" if code else type(exc).__name__
+    if isinstance(exc, BaseExceptionGroup):
+        inner: list[BaseException] = list(exc.exceptions)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+        return f"{named} ({', '.join(_failure(e) for e in inner)})"
+    return named
+
+
 async def run_case(
     sessions: Sessions,
     keyring: Keyring,
@@ -853,7 +866,7 @@ async def run_case(
         state = await read_state(sessions, keyring, seeded)
         verdict = grade(case, state)
         how = "failed" if isinstance(exc, MODEL_FAILURES) else "crashed"
-        note = f"the turn {how}: {type(exc).__name__} {getattr(exc, 'status_code', '')}".strip()
+        note = f"the turn {how}: {_failure(exc)}"
         return replace(
             verdict, passed=False, notes=[*verdict.notes, note], errored=True, models=answered()
         )

@@ -696,6 +696,10 @@ def test_refs_are_numbered_as_ids_appear_and_a_made_up_one_is_refused() -> None:
     optional, ids = model_schema(AddItem.model_json_schema())
     assert ids == {"parent_id", "conflicts_with"}
     assert optional["properties"]["parent_id"]["default"] is None
+    # An optional id stays nullable: Groq checks a call against the schema it was shown, and
+    # refused gpt-oss's null for a bare string (2026-11-08). A required one is a plain string.
+    assert optional["properties"]["parent_id"]["anyOf"] == [{"type": "string"}, {"type": "null"}]
+    assert schema["properties"]["item_id"]["type"] == "string"
     assert "refs" not in optional["properties"]["conflicts_with"]  # our marker is not shown
     # The facts a call says it goes against are mapped too, so no ref reaches the audit log;
     # what is not a ref it was shown stays as written, for the refusal to say back.

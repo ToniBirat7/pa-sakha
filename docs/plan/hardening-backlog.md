@@ -66,7 +66,7 @@ Items already on `try/` branches (semantic recall, follow-up queries, earlier va
 
 | # | What | State |
 |---|---|---|
-| M1 | Tools chosen per turn by code, with a read tool that asks for more, so a turn fits Groq's minute on intimate turns | open, trial |
+| M1 | Tools chosen per turn by code, with a read tool that asks for more, so a turn fits Groq's minute on intimate turns | built on `try/light-tools` (eight tools and `more_tools` on a hard turn, 12,253 characters of fixed prompt against 18,377); its trial waits for a day the evals' Groq organization has its tokens (progress log item 78) |
 | M2 | The dated recent log (`recent.md`) in the chat and morning prompts' stable part | open, trial |
 | M3 | Contradictions caught beyond an exact predicate: canonical single-valued predicates per life area, and a check that can only flag or supersede | open, trial |
 | M4 | The morning plan grounded in free time, rules and routines, and checked in code (LLM-Modulo) | open, trial |

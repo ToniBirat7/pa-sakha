@@ -115,17 +115,26 @@ def model_schema(schema: dict[str, Any]) -> tuple[dict[str, Any], frozenset[str]
     lists = frozenset(name for name, said in properties.items() if said.get("refs"))
     ids = frozenset(name for name, said in properties.items() if _is_id(said))
     shown = {
-        name: (
-            {"type": "string", "description": f"{said['description']}. {HOW}"}
-            if "description" in said
-            else {"type": "string", "description": HOW}
-        )
+        name: (_ref_type(said) | {"description": f"{said['description']}. {HOW}"}
+               if "description" in said
+               else _ref_type(said) | {"description": HOW})
         | ({"default": said["default"]} if "default" in said else {})
         if name in ids
         else {key: value for key, value in said.items() if key != "refs"}
         for name, said in properties.items()
-    }
+    }  # fmt: skip
     return schema | {"properties": shown}, ids | lists
+
+
+def _ref_type(said: dict[str, Any]) -> dict[str, Any]:
+    """A ref is a string; an id the tool takes as optional stays nullable. Shown as a bare
+    string, gpt-oss sent null for an empty `replaces` and Groq, which checks a call against its
+    schema, refused it ("expected string, but got null", 2026-11-08), so a hard turn that fell
+    back to it failed whole."""
+    options: list[dict[str, Any]] = said.get("anyOf", [])
+    if any(option.get("type") == "null" for option in options):
+        return {"anyOf": [{"type": "string"}, {"type": "null"}]}
+    return {"type": "string"}
 
 
 def _is_id(said: dict[str, Any]) -> bool:
