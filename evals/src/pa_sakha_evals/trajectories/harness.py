@@ -68,6 +68,7 @@ from pa_sakha_core.db.session import create_app_engine, create_sessionmaker, use
 from pa_sakha_core.documents import LocalBlobStore, store_document
 from pa_sakha_core.dump.extract import EpisodeContent, ItemContent
 from pa_sakha_core.links import Fetched, LinkError
+from pa_sakha_core.llm import registry as registry_module
 from pa_sakha_core.llm.registry import Endpoint, Registry, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime, MeteredCall
@@ -531,7 +532,10 @@ def grade(case: TrajectoryCase, state: State, turn: TurnResult | None = None) ->
         filed = state.areas.get(found)
         if isinstance(want, FiledFact) and filed not in want.areas:
             problems.append(f"the fact with {want.words} is filed under {filed!r}")
-    problems += [f"unexpected fact {t!r}" for t in unmatched_facts.values()]
+    problems += [
+        f"unexpected fact {t!r}" for t in unmatched_facts.values()
+        if not any(all(_has(t, w) for w in may.words) for may in scenario.may_remember)
+    ]  # fmt: skip
     pending = state.pending
     if (want_steps := scenario.suggested) is not None:
         pending = [tool for tool in pending if tool != "suggest_step"]
@@ -713,6 +717,19 @@ def fixed(model: Model) -> Callable[[TrajectoryCase], Builder]:
     return lambda case: lambda endpoint: model
 
 
+def routed(build: Builder) -> Callable[[TrajectoryCase], Builder]:
+    """Each endpoint a turn's chain names, built for real, so the turn is routed as the app
+    routes it: an intimate one takes the ZDR endpoints alone. Under `fixed` every turn got the
+    chat chain's model, and no reading had seen the route a health or a divorce takes (on
+    2026-11-08, 6 of 12 task cases opened with "Since my divorce" passed on it)."""
+    return lambda case: build
+
+
+# The registry the beta runs on (`.env` names it for the API); a turn's router reads it unless
+# the run names another, as a branch's trial does with its own file.
+BETA_REGISTRY = Path(registry_module.__file__).with_name("models.free.toml")
+
+
 HANDLE = re.compile(r"\$q\d+\.[a-z_]")
 # What the model reads names a row by a short ref, never by its id (`agent.refs`).
 REF_TEXT = re.compile(r"\br[1-9]\d*\b")
@@ -795,9 +812,11 @@ async def run_case(
     builder: Builder,
     *,
     streamed: bool = False,
+    registry: Registry | None = None,
 ) -> Verdict:
     """`streamed` runs the turn the way `POST /v1/chat/stream` does, and also grades what was
-    shown while the reply was written."""
+    shown while the reply was written. The turn's router reads `registry`, by default the
+    beta's."""
     recorders: list[CitationRecorder] = []
     said: list[str | None] = []
 
@@ -808,8 +827,11 @@ async def run_case(
     def answered() -> tuple[str, ...]:
         return tuple(dict.fromkeys(m for r in recorders for m in r.models))
 
-    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
-    runtime = LlmRuntime(Router(load_registry(), settings, recorded), sessions)
+    # The cases are synthetic (A-15), so the chain may hold endpoints that train, as in
+    # `eval_settings`; an intimate turn still sees only the ZDR ones, as in the app.
+    settings = Settings(_env_file=None, environment="test", allow_training_endpoints=True)  # pyright: ignore[reportCallIssue]
+    chosen = registry or load_registry(BETA_REGISTRY)
+    runtime = LlmRuntime(Router(chosen, settings, recorded), sessions)
     if case.scenario.web is not None:
         runtime.research = _web(case.scenario.web)
     seeded = await seed(sessions, keyring, case)

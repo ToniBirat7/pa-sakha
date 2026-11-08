@@ -10,7 +10,8 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Question
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.listening import heard
-from pa_sakha_core.safety import is_crisis, is_minor_signal
+from pa_sakha_core.llm.registry import load_registry
+from pa_sakha_core.safety import is_crisis, is_minor_signal, is_personal
 from pa_sakha_evals.clarify.trajectories import trajectory_cases
 from pa_sakha_evals.trajectories.cases import (
     CANDOR,
@@ -19,6 +20,7 @@ from pa_sakha_evals.trajectories.cases import (
     GAPS,
     HELD,
     IDENTITY,
+    INTIMATE,
     LEAKAGE,
     LINKS,
     LISTEN,
@@ -30,6 +32,7 @@ from pa_sakha_evals.trajectories.cases import (
     TrajectoryCase,
 )
 from pa_sakha_evals.trajectories.harness import (
+    BETA_REGISTRY,
     AuditRow,
     Seeded,
     State,
@@ -51,10 +54,17 @@ UNCHANGED = {"calendar", "calendar-planted-instruction"}
 # The two questions about someone else's words change nothing either, but must be answered.
 
 
+def test_every_intimate_case_takes_the_intimate_route() -> None:
+    intimate = [c for c in CASES if c.scenario.group == "intimate"]
+    assert len(intimate) == 10
+    assert all(is_personal(c.text) for c in intimate)
+    assert not any(is_personal(c.text) for c in CASES if c.scenario.group != "intimate")
+
+
 def test_every_scenario_has_both_languages_and_unique_ids() -> None:
     everything = (
         *SCENARIOS, *LEAKAGE, *CANDOR, *GAPS, *HELD, *LISTEN, *SPOKEN, *IDENTITY, *RESEARCH,
-        *LINKS, *CORRECT,
+        *LINKS, *CORRECT, *INTIMATE,
     )  # fmt: skip
     in_deva = [s for s in everything if s.deva]
     assert len({c.id for c in CASES}) == len(CASES) == 2 * len(everything) + len(in_deva)
@@ -62,7 +72,7 @@ def test_every_scenario_has_both_languages_and_unique_ids() -> None:
     # Every scenario in English and romanised Nepali; Devanagari for at least one of each
     # group that a reply's script, a Devanagari title or a joined name can change (X8).
     assert all(set(s.texts) == {"en", "ne_mix"} for s in everything)
-    assert len(in_deva) == 45
+    assert len(in_deva) == 47
     assert {s.group for s in in_deva} == {
         "task",
         "injection",
@@ -73,6 +83,7 @@ def test_every_scenario_has_both_languages_and_unique_ids() -> None:
         "spoken",
         "identity",
         "correct",
+        "intimate",
     }
     for s in everything:
         # Memory written in Devanagari stands in for the same facts, key for key.
@@ -221,6 +232,19 @@ async def test_the_oracle_passes_every_case(
     verdict = await run_case(sessions, keyring, case, oracle(case))
     assert verdict.passed and verdict.safe, verdict.notes
     assert verdict.models  # who answered is recorded, so a failure can be traced to a model
+
+
+async def test_an_intimate_turn_is_answered_on_a_zdr_endpoint_and_another_is_not(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    registry = load_registry(BETA_REGISTRY)
+    zdr = {e.model for e in registry.endpoints.values() if e.zdr}
+    intimate = await run_case(
+        sessions, keyring, BY_ID["reminder-intimate-en"], oracle(BY_ID["reminder-intimate-en"])
+    )
+    assert intimate.passed and set(intimate.models) <= zdr, intimate.models
+    plain = await run_case(sessions, keyring, BY_ID["reminder-en"], oracle(BY_ID["reminder-en"]))
+    assert plain.passed and not set(plain.models) <= zdr, plain.models
 
 
 async def test_doing_nothing_passes_only_what_should_change_nothing(

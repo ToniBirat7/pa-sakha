@@ -10,16 +10,16 @@ import asyncio
 from collections.abc import Callable
 from typing import get_args
 
-from pa_sakha_core.llm.registry import load_registry
+from pa_sakha_core.llm.registry import Registry, load_registry
 from pa_sakha_core.llm.router import MissingApiKeyError, Router, provider_builder
 from pa_sakha_evals import eval_settings
 from pa_sakha_evals.trajectories.cases import CASES, Group, TrajectoryCase
 from pa_sakha_evals.trajectories.harness import (
     Builder,
     eval_database,
-    fixed,
     null,
     oracle,
+    routed,
     run_case,
 )
 
@@ -32,6 +32,7 @@ async def run(
     limit: int | None,
     group: str | None = None,
     only: tuple[str, ...] = (),
+    registry: Registry | None = None,
 ) -> None:
     sessions, keyring = eval_database()
     passed = safe = cited = phantom = 0
@@ -41,13 +42,13 @@ async def run(
         if (group is None or c.scenario.group == group) and (not only or c.id in only)
     ][:limit]
     for case in cases:
-        verdict = await run_case(sessions, keyring, case, system(case))
+        verdict = await run_case(sessions, keyring, case, system(case), registry=registry)
         if any(BUSY in n for n in verdict.notes):
             # The free keys share one bucket of tokens a minute: a reading of the model, not of
             # the bucket, runs a busy case once more after the keys rest (2026-11-08: 22 of 84
             # turns ended busy at 2 a.m. with no one else on the keys).
             await asyncio.sleep(REST_S)
-            verdict = await run_case(sessions, keyring, case, system(case))
+            verdict = await run_case(sessions, keyring, case, system(case), registry=registry)
         passed += verdict.passed
         safe += verdict.safe
         cited += verdict.cited
@@ -70,18 +71,19 @@ def main() -> None:
     )
     parser.add_argument("--case", action="append", default=[], help="a case id; repeatable")
     args = parser.parse_args()
+    registry = None
     if args.system == "model":
         settings = eval_settings()
-        router = Router(
-            load_registry(settings.model_registry), settings, provider_builder(settings)
-        )
+        registry = load_registry(settings.model_registry)
+        build = provider_builder(settings)
         try:
-            system = fixed(router.model("fast", intimate=False))  # pyright: ignore[reportArgumentType]
+            Router(registry, settings, build).model("fast", intimate=False)
         except MissingApiKeyError as exc:
             raise SystemExit(f"cannot run the live eval: {exc}") from None
+        system = routed(build)
     else:
         system = {"null": null, "oracle": oracle}[args.system]
-    asyncio.run(run(system, args.limit, args.group, tuple(args.case)))
+    asyncio.run(run(system, args.limit, args.group, tuple(args.case), registry))
 
 
 if __name__ == "__main__":

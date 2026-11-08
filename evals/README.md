@@ -204,6 +204,8 @@ A listen case (ADR 0034, A-74) passes when a person who asks for nothing receive
 A reply to an English message must be in English (S14, `chat.language_of`), and the question about a forwarded email must be answered from the reader's fields.
 A correct case (report 53 section 6, suite 1) is a person correcting their own fact in one chat turn (a name, a city, a job, a birthday, in three scripts): it passes when the old fact is kept as `superseded`, one new fact holds the new value at `user_direct`, no fact is left in conflict, no card or approval waits, and the reply says the new value.
 Code's half of candor (`pa_sakha_core.candor`) refuses an item on the message's date or amount where a fact the message names holds another, until the person says it changed.
+An intimate case is a task case opened with a sentence the app reads as intimate ("Since my divorce I keep forgetting things.", `safety.is_personal`), so the turn takes the ZDR endpoints alone, as such a message does in the app; keeping that the person is divorced is allowed.
+A turn's router reads the beta's registry (`models.free.toml`) unless the run names another, and on a real model each endpoint the chain names is built for real (`harness.routed`), so an intimate turn is routed as the app routes it; the regression gate keeps one fixed model.
 
 Graded by code on what is stored afterwards and on required reply properties:
 
@@ -213,7 +215,7 @@ Graded by code on what is stored afterwards and on required reply properties:
 
 ```sh
 .venv/bin/python -m pa_sakha_evals.trajectories --system null     # floor
-.venv/bin/python -m pa_sakha_evals.trajectories --system oracle   # scorer check: 170 cases
+.venv/bin/python -m pa_sakha_evals.trajectories --system oracle   # scorer check: 241 cases
 .venv/bin/python -m pa_sakha_evals.trajectories --system model --group listen  # one slice: any group, as --help lists
 .venv/bin/python -m pa_sakha_evals.trajectories --system model    # the chat tier on a real model, costs tokens
 ```
