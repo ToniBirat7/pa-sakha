@@ -116,6 +116,12 @@ class Sealer:
             raw, context={"sensitivity_cache": self._sensitivity_cache}
         )
 
+    async def open_raw(
+        self, table: str, row_id: UUID, blob: bytes, column: str = "content"
+    ) -> bytes:
+        """The sealed bytes opened, as they were stored (the export reads every place so)."""
+        return await self._open_raw(table, row_id, blob, column)
+
     async def _open_raw(
         self, table: str, row_id: UUID, blob: bytes, column: str = "content"
     ) -> bytes:

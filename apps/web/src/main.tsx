@@ -6,6 +6,7 @@ import './app.css'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
+import { Broken } from './Broken'
 import { applyPalette, applyTheme, savedPalette, savedTheme, syncThemeColor } from './theme'
 
 applyPalette(savedPalette())
@@ -17,7 +18,9 @@ const root = document.getElementById('root')
 if (root) {
   createRoot(root).render(
     <StrictMode>
-      <App />
+      <Broken>
+        <App />
+      </Broken>
     </StrictMode>,
   )
 }

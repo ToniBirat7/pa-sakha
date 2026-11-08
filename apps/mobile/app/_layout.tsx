@@ -2,6 +2,8 @@ import { useFonts } from 'expo-font'
 import { Stack } from 'expo-router'
 import { ThemeProvider, useTheme } from '../src/theme'
 
+export { ErrorBoundary } from '../src/Broken'
+
 function ThemedStack() {
   // The app is drawn edge to edge: the stack paints the theme behind the system bars, and the
   // clock and icons stay readable (dark on the light theme, light on the dark one).

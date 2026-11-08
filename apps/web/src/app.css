@@ -915,3 +915,16 @@ div.chat-dock > p {
 .ps-summary-line::first-letter {
   text-transform: uppercase;
 }
+
+.broken {
+  display: grid;
+  gap: var(--ps-space-md);
+  max-width: 32rem;
+  margin: 20vh auto 0;
+  padding-inline: var(--ps-space-lg);
+  color: var(--ps-text);
+}
+
+.broken p {
+  color: var(--ps-text-muted);
+}

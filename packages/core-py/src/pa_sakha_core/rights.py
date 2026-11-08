@@ -7,6 +7,7 @@ what was built only from it; `export` returns everything held for the user in an
 All take a session from `user_session`.
 """
 
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -14,7 +15,7 @@ from typing import Annotated
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import delete, literal, or_, select, tuple_
+from sqlalchemy import delete, literal, or_, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pa_sakha_core.db import undone
@@ -30,7 +31,9 @@ from pa_sakha_core.db.models import (
     FactVersion,
     Item,
     Message,
+    UserSettings,
 )
+from pa_sakha_core.db.sealed import SEALED
 from pa_sakha_core.dump.extract import EpisodeContent, ItemContent
 from pa_sakha_core.memory.gate import SELF, FactContent
 from pa_sakha_core.memory.pages import read_pages
@@ -445,8 +448,29 @@ class ExportedPage(BaseModel):
     markdown: str
 
 
+class ExportedRow(BaseModel):
+    id: UUID
+    content: object = Field(description="The row's sealed content as it is kept")
+
+
+# Sealed places the sections above export in their own shape.
+IN_SECTIONS = frozenset(
+    {"entities", "episodes", "events", "facts", "fact_versions", "items", "messages", "pages"}
+)
+# Sealed places that are not the person's content: a calendar's tokens (a credential, never
+# handed out), the retrieval index (rebuilt from the facts) and one-use speech tickets.
+NOT_CONTENT = frozenset(
+    {"connections", "pending_calendar_connections", "memory_index_segments", "speech_tickets"}
+)
+
+
 class Export(BaseModel):
-    """Everything held for the user's content; accounts, keys and cost records are not content."""
+    """Everything held for the user's content; accounts, keys and cost records are not content.
+    `other` holds every sealed place the sections do not, as it is kept (documents' names and
+    text, rituals, tasks and plans, questions, approvals and the actions taken, the calendar's
+    copy, notes to the team, reports, consented captures); `settings` the person's settings.
+    A test holds that every sealed place is in a section, in `other`, or named as not content.
+    """
 
     format: str = "pa-sakha-export-v1"
     events: list[ExportedEvent]
@@ -457,6 +481,8 @@ class Export(BaseModel):
     messages: list[ExportedMessage] = []
     pages: list[ExportedPage] = []
     episodes: list[EpisodeView] = []
+    other: dict[str, list[ExportedRow]] = {}
+    settings: dict[str, object] = {}
 
 
 async def export(session: AsyncSession, keyring: Keyring, user_id: UUID) -> Export:
@@ -536,7 +562,54 @@ async def export(session: AsyncSession, keyring: Keyring, user_id: UUID) -> Expo
         messages=messages,
         pages=pages,
         episodes=days[::-1],  # oldest first, as the events are
+        other=await _the_rest(session, sealer, user_id),
+        settings=await _settings(session, user_id),
     )
+
+
+async def _the_rest(
+    session: AsyncSession, sealer: Sealer, user_id: UUID
+) -> dict[str, list[ExportedRow]]:
+    """Every sealed place no section exports, oldest first (row ids are UUIDv7)."""
+    rest: dict[str, list[ExportedRow]] = {}
+    for place in SEALED:
+        if place.table in IN_SECTIONS or place.table in NOT_CONTENT or place.column != "content":
+            continue
+        rows = await session.execute(
+            text(
+                f"SELECT {place.row_id}, content FROM {place.table} "
+                f"WHERE user_id = :user AND content IS NOT NULL ORDER BY {place.row_id}"
+            ),
+            {"user": user_id},
+        )
+        kept = [
+            ExportedRow(
+                id=row_id, content=_as_kept(await sealer.open_raw(place.table, row_id, blob))
+            )
+            for row_id, blob in rows
+        ]
+        if kept:
+            rest[place.table] = kept
+    return rest
+
+
+def _as_kept(opened: bytes) -> object:
+    """What a sealed place holds: JSON as nearly every place keeps it, or its text."""
+    try:
+        return json.loads(opened)
+    except ValueError:
+        return opened.decode("utf-8", "replace")
+
+
+async def _settings(session: AsyncSession, user_id: UUID) -> dict[str, object]:
+    found = await session.get(UserSettings, user_id)
+    if found is None:
+        return {}
+    return {
+        column.key: getattr(found, column.key)
+        for column in UserSettings.__table__.columns
+        if column.key != "user_id"
+    }
 
 
 def export_markdown(data: Export) -> str:
@@ -570,4 +643,12 @@ def export_markdown(data: Export) -> str:
             f"##{line}" if line.startswith("#") else line for line in page.markdown.splitlines()
         ]
         lines.append("")
+    lines += ["## Everything else Sakha keeps", ""]
+    for table, rows in data.other.items():
+        lines += [f"### {table.replace('_', ' ')}", ""]
+        lines += [f"- {json.dumps(r.content, ensure_ascii=False, default=str)}" for r in rows]
+        lines.append("")
+    if data.settings:
+        lines += ["## Settings", ""]
+        lines += [f"- {key}: {value}" for key, value in data.settings.items()]
     return "\n".join(lines).rstrip("\n") + "\n"

@@ -125,7 +125,7 @@ A crash run of 30 people (`crash_run.py --people 30`) found nothing lost and not
 | N9 | A calendar disconnected was not noted for a restore, and revoking at Google is best effort, so a restored token could open it again | done: noted as `connection` and deleted again by `replay_items` |
 | N10 | Deleting an account left the Google grant and its push channel alive | done: `calendar.let_go` before `erase`, best effort within ten seconds |
 | N11 | Forgetting a fact keeps the values it replaced, sealed, in the export and "why", and no screen lists them | open: the founder's (Q-85) |
-| N12 | The export left out documents, rituals, tasks, plans, questions, approvals and actions, the calendar's copy, notes to the team, reports and settings | open: the next batch |
+| N12 | The export left out documents, rituals, tasks, plans, questions, approvals and actions, the calendar's copy, notes to the team, reports and settings | done: every sealed place a person's content lives (`db.sealed.SEALED`) is exported, under its table when no section holds it, and the settings with it |
 | N13 | A capture was given up after busy, busy, failed: `attempts` counts holds too | done: `failures` (migration 0076) through `extractions_to_replay()`; `replayable_extractions()` stays for the code before it until a later migration drops it |
 | N14 | The restore drill replayed against the blob store in service and could delete what the service still holds | done: `drill.ReadOnly` |
 | N15 | All-day reminders rang at local midnight | done: 08:00 on the day (`extract.remind_for`); migration 0077 moves the ones still to come |
@@ -139,7 +139,7 @@ A crash run of 30 people (`crash_run.py --people 30`) found nothing lost and not
 | N23 | A stretch was read into memory before the turn that answers it (a held message, a queued task), so its facts came twice | done: only answered messages, or ones older than two hours, are read; the front's own answers name their message |
 | N24 | Chat's and Talk's stretch waits read each other's words under their own source | open: needs a per-message source and changes how the two waits meet |
 | N25 | A fact a turn stored about "I" or "user" was stored again from the stretch | done |
-| N26 | A reply holding a mail link with a broken escape threw on every drawing of the conversation, in both apps | done: decoded safely, and a reply that cannot be read shows its words as one paragraph |
+| N26 | A reply holding a mail link with a broken escape threw on every drawing of the conversation, in both apps | done: decoded safely, and a reply that cannot be read shows its words as one paragraph; each app also has a boundary that shows what broke, with a way back, instead of a blank screen |
 | N27 | The phone's Read aloud of a stored reply that read the calendar went to the cloud voice, which trains | done: `MessageOut.provider_data` (old replies fall back on their taint) and the device's voice |
 | N28 | The phone sent what it kept offline only from Today, and gave up after 35 minutes | done: from Home on launch and on coming back, one sending at a time, no giving up while open |
 | N29 | A refresh answered 502 or 429 sent the phone to the sign-in screen | done: only a 401 signs out |

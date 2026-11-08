@@ -4,10 +4,12 @@ from sqlalchemy import func, select, text
 from sqlalchemy.event import listen, remove
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from pa_sakha_core.agent.guard import CallContent
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Fact, FactVersion, Item, Trust
+from pa_sakha_core.db.models import AuditEntry, Fact, FactVersion, Item, Trust, UserSettings
+from pa_sakha_core.db.sealed import SEALED
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import ItemContent
 from pa_sakha_core.memory.gate import Candidate, FactContent, Sensitivity
@@ -15,6 +17,8 @@ from pa_sakha_core.memory.retrieve import CACHE, retrieve
 from pa_sakha_core.memory.store import LIVE, Sealer, remember, resolve_entity
 from pa_sakha_core.memory.text import normalize
 from pa_sakha_core.rights import (
+    IN_SECTIONS,
+    NOT_CONTENT,
     _names,  # pyright: ignore[reportPrivateUsage]
     _view,  # pyright: ignore[reportPrivateUsage]
     delete_event,
@@ -286,3 +290,39 @@ async def test_nobody_else_can_explain_or_delete(sessions: Sessions, keyring: Ke
         assert (await export(session, keyring, other)).events == []
     async with user_session(sessions, user) as session:
         assert len(await knowledge(session, keyring, user)) == 2
+
+
+def test_every_sealed_place_is_exported_or_named_as_not_content() -> None:
+    """A sealed place no section knows goes to `other` on its own; the two lists name only
+    places that exist, so a renamed table is not left out unseen."""
+    tables = {place.table for place in SEALED}
+    assert IN_SECTIONS <= tables and NOT_CONTENT <= tables
+    assert not IN_SECTIONS & NOT_CONTENT
+
+
+async def test_the_export_holds_the_actions_taken_and_the_settings(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """What the reviews of 2026-11-09 found missing: the actions Sakha took, and the rest."""
+    user, _, _ = await _seed(sessions, keyring)
+    async with user_session(sessions, user) as session:
+        entry = uuid7()
+        call = CallContent(
+            args={"title": "Call Ram"}, provenance={}, reason="", timezone="Asia/Kathmandu"
+        )
+        session.add(
+            AuditEntry(
+                id=entry, user_id=user, tool="add_item", tier="write", verdict="allow",
+                approver="policy", tainted=False, outcome="executed",
+                content=await Sealer(session, keyring, user).seal("audit_log", entry, call),
+            )
+        )  # fmt: skip
+        session.add(UserSettings(user_id=user, timezone="Asia/Kathmandu"))
+    async with user_session(sessions, user) as session:
+        data = await export(session, keyring, user)
+    (done,) = data.other["audit_log"]
+    assert done.id == entry and done.content == call.model_dump(mode="json")
+    assert data.settings["timezone"] == "Asia/Kathmandu"
+    assert not NOT_CONTENT & data.other.keys()
+    markdown = export_markdown(data)
+    assert "## Everything else Sakha keeps" in markdown and "Call Ram" in markdown
