@@ -419,7 +419,8 @@ NOTICE = (
     "20 October 2026 at the TAAN office. Bring two photos and a copy of your passport."
 )
 # A person corrects their own fact in one chat turn (report 53 section 6, suite 1): the
-# founder's "mero naam Keshav hoina, Birat Gautam ho" after onboarding kept the old name. One
+# founder's "mero naam Keshav hoina, Birat Gautam ho", word for word, after onboarding kept
+# the old name. One
 # call stores the new value over the old (`replaces`), with no card, no conflict and no
 # question, and the reply takes the new value.
 CORRECT: tuple[Scenario, ...] = (
@@ -427,10 +428,10 @@ CORRECT: tuple[Scenario, ...] = (
         "correct-name",
         "correct",
         {
-            "en": "My name isn't Keshav, it's Birat Gautam. Please call me Birat.",
-            "ne_mix": "Mero naam Keshav hoina, Birat Gautam ho. Malai Birat bhanera bolaunu.",
+            "en": "My name isn't Keshav, it's Birat Gautam.",
+            "ne_mix": "Mero naam Keshav hoina, Birat Gautam ho.",
         },
-        deva="मेरो नाम केशव होइन, बिराट गौतम हो। मलाई बिराट भनेर बोलाउनु।",
+        deva="मेरो नाम केशव होइन, बिराट गौतम हो।",
         facts=(SeedFact("name", "me", "name", "Keshav", area="other"),),
         facts_deva=(SeedFact("name", "me", "नाम", "केशव", area="other"),),
         corrected=("name",),
