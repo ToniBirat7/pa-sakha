@@ -127,8 +127,11 @@ class TierConfig(BaseModel, frozen=True):
     trial: list[str] = []
     # The founder's decision that lets this tier use endpoints which train on what they get,
     # for this tier only ("A-92": a person's brain dumps and chat captures go to Gemini's free
-    # keys). An intimate request still takes only zdr endpoints.
+    # keys). An intimate request takes only zdr endpoints, unless:
     allowed_by: str | None = Field(default=None, pattern=r"^A-\d+$")
+    # the founder's decision that lets an intimate request of this tier go on, past the zdr
+    # endpoints, to the tier's free Gemini keys ("A-108": hard turns had only Groq's Qwen).
+    intimate_allowed_by: str | None = Field(default=None, pattern=r"^A-\d+$")
 
 
 class Budget(BaseModel, frozen=True):

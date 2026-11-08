@@ -452,7 +452,17 @@ class Router:
             # free one (A-71), in its own order. sorted() is stable.
             chain = sorted(chain, key=lambda name: self.registry.endpoints[name].price.input > 0)
         if intimate and not self._allow_non_zdr:
-            chain = [name for name in chain if self.registry.endpoints[name].zdr]
+            # Zero retention first; then, where the founder decided it (A-108), the tier's free
+            # Gemini keys, which the training filter above let in only under `allowed_by`.
+            endpoints = self.registry.endpoints
+            kept = [name for name in chain if endpoints[name].zdr]
+            if config.intimate_allowed_by is not None:
+                kept += [
+                    name
+                    for name in chain
+                    if not endpoints[name].zdr and endpoints[name].provider == "google"
+                ]
+            chain = kept
             if not chain:
                 raise NoZdrRouteError(f"tier {tier} has no ZDR endpoint for an intimate turn")
         return list(chain)

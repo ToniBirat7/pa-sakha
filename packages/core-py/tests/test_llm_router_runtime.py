@@ -100,8 +100,13 @@ def test_gemini_free_keys_serve_only_the_tiers_a_decision_names() -> None:
         "gemini_36_flash", "gemini_3_flash", "gemini_flash", "flash_lite"
     ]  # fmt: skip
     assert all(free.endpoints[n].zdr for n in app.chain("deep", intimate=True))
-    assert app.chain("extract", intimate=True) == ["qwen", "gpt_oss_120b"]
-    assert app.chain("fast", intimate=True) == ["qwen", "gpt_oss_120b"]
+    # A hard turn of chat or the readers goes where nothing is kept first, then (A-108) to
+    # the free Gemini keys; Google's are the only endpoints that train it ever reaches.
+    for tier in ("extract", "fast"):
+        hard = app.chain(tier, intimate=True)
+        assert hard[:2] == ["qwen", "gpt_oss_120b"], tier
+        assert all(free.endpoints[n].provider == "google" for n in hard[2:]), tier
+    assert not [n for n in app.chain("decider", intimate=True) if not free.endpoints[n].zdr]
 
 
 def test_a_decision_lets_in_no_endpoint_that_trains_but_gemini() -> None:

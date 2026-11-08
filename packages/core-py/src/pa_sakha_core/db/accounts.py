@@ -88,7 +88,7 @@ async def account_for_identity(
 # person accepts it with the 18+ confirmation, before anything of theirs is collected (Nepal's
 # Privacy Act 2075 s.23, ADR 0039). A change to what it says, or to who reads, raises it, and
 # everyone is asked again. ts-core's NOTICE_VERSION is the same number (a test holds it).
-NOTICE_VERSION = 2
+NOTICE_VERSION = 3
 
 
 def passed_gate(user: User) -> bool:

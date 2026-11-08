@@ -9,7 +9,7 @@ Last updated: [DATE].
 
 ## 1. Who we are and what these terms cover
 
-These terms are an agreement between you and [OPERATOR LEGAL NAME], [REGISTERED ADDRESS] ("we", "us").
+These terms are an agreement between you and [OPERATOR LEGAL NAME], Kathmandu, Nepal ("we", "us").
 They cover the Sakha apps, website and services (together, "Sakha").
 Our [Privacy Policy](privacy-policy.md), [AI disclosure](ai-disclosure.md) and [Crisis protocol](crisis-protocol.md) are part of these terms.
 By creating an account or using Sakha you agree to these terms.
@@ -121,7 +121,7 @@ Please contact us first with Tell the team in settings, or at [SUPPORT CONTACT],
 
 ## 15. Contact
 
-[OPERATOR LEGAL NAME], [REGISTERED ADDRESS], [SUPPORT CONTACT].
+[OPERATOR LEGAL NAME], Kathmandu, Nepal, [SUPPORT CONTACT].
 Grievance officer: [NAME, CONTACT] (see the [Privacy Policy](privacy-policy.md)).
 
 ---

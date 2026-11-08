@@ -15,14 +15,14 @@ Last updated: [DATE].
   The founder does not browse your content (section 5 says when it is opened).
 - We never sell your data, never use it for advertising, and never train AI models on it ourselves.
 - Your voice, Sakha's spoken replies, your Talk conversations, your brain dumps, your chat messages with the recent conversation before them, your morning plans, what you ask Sakha to search the web for, and the parts of what Sakha knows about you that an answer draws on go to Google's Gemini API on its free tier, where Google may use them to improve its products and its reviewers may read them, and Google publishes no limit on how long it keeps them (section 6).
-- A typed message or dump that Sakha recognises as about the most personal things is answered only by Groq, which keeps nothing; later messages still carry it to Google as part of the conversation.
+- A typed message or dump that Sakha recognises as about the most personal things is answered by Groq first, which keeps nothing, and by Google's free tier when Groq is busy; later messages carry it to Google as part of the conversation.
 - AI model providers process your content outside Nepal; Google keeps it up to 55 days to detect abuse (section 6).
 - You can see, correct, export and delete your data at any time.
   When you delete your account, your content becomes unreadable in our live systems at once, and the last copies in our backups are gone within 30 days.
 
 ## 2. Who is responsible
 
-[OPERATOR LEGAL NAME], [REGISTERED ADDRESS], is responsible for your personal data in Sakha ("we", "us").
+[OPERATOR LEGAL NAME], Kathmandu, Nepal, is responsible for your personal data in Sakha ("we", "us").
 During the closed beta that is the founder, [NAME], in person.
 Grievance and privacy contact: [NAME], [PRIVACY EMAIL]; or write to us with Tell the team in Sakha's settings.
 We answer requests and complaints within [30] days, and never later than the law allows (90 days in India).
@@ -77,18 +77,18 @@ We use a small number of service providers, under their published terms for busi
 | Tailscale | Carries the connection between your phone and that computer (Funnel) | The encrypted connection; [to confirm: TLS ends on the founder's computer, so Tailscale cannot read it] | [to confirm] |
 | Amazon Web Services, after the beta | Hosting, database, key management | Everything we store, in encrypted form | Mumbai, India |
 | WorkOS, after the beta | Sign-in (during the beta Sakha signs you in with an invitation code and holds no email) | Your sign-in identity (email, name if given) | United States |
-| Groq | Writes Sakha's replies and reads your words into memory when Gemini cannot, and always for the most personal things; reads the pictures you add; hears what you say when Gemini cannot | The parts of your content needed to answer the current request | United States |
+| Groq | Writes Sakha's replies and reads your words into memory when Gemini cannot, and first for the most personal things; reads the pictures you add; hears what you say when Gemini cannot | The parts of your content needed to answer the current request | United States |
 | Cerebras | Not in use during the beta | Nothing | United States |
 | Microsoft (Azure Speech) | Not in use during the beta | Nothing | India (Central India) |
-| Google (Gemini API, paid), once Google accepts our billed key (Q-80) | Writes replies and plans and reads your words into memory when the free keys and Groq cannot, without training; never your voice or the most personal things | The parts of your content needed to answer the current request | United States and other regions where Google runs its models |
-| Google (Gemini API, free tier) | Hears what you say aloud, holds the spoken conversation in Talk, speaks Sakha's replies, reads your brain dumps, writes Sakha's chat replies and morning plans, makes small decisions about your day, reads your chat messages for what to remember, and searches the web for what you ask about | Your voice and everything said in Talk, whatever it is about; the text of spoken replies; your dumps and chat messages with the recent conversation before them, what Sakha knows about you that an answer draws on, and your open items. A typed message or dump Sakha recognises as about the most personal things (a diagnosis, a breakup, pregnancy, abuse and the like) is answered only by Groq, but later messages still send it to Google as part of the recent conversation | United States and other regions where Google runs its models |
+| Google (Gemini API, paid) | Not in use during the beta: there is no billed key | Nothing | United States and other regions where Google runs its models |
+| Google (Gemini API, free tier) | Hears what you say aloud, holds the spoken conversation in Talk, speaks Sakha's replies, reads your brain dumps, writes Sakha's chat replies and morning plans, makes small decisions about your day, reads your chat messages for what to remember, and searches the web for what you ask about | Your voice and everything said in Talk, whatever it is about; the text of spoken replies; your dumps and chat messages with the recent conversation before them, what Sakha knows about you that an answer draws on, and your open items. A typed message or dump Sakha recognises as about the most personal things (a diagnosis, a breakup, pregnancy, abuse and the like) when Groq is busy, and later messages send it to Google as part of the recent conversation | United States and other regions where Google runs its models |
 | Pydantic (Logfire), when set up | Technical monitoring | Timings, error codes, costs, a random identifier; no content | Netherlands (European Union) |
 | Pushover, when set up | Tells the founder when something breaks | An error's kind and code; no content and nothing about you | [to confirm] |
 | [App store or merchant of record] | Payments, if you subscribe | Billing details; not your content | [TBD] |
 
 Except for Google's free tier below, AI model providers do not use the requests we send to train their models.
 Google's Gemini API free tier, which hears your voice, speaks Sakha's replies, holds the spoken conversation in Talk, searches the web for what you ask about, writes its chat replies and reads your dumps and chat messages for what to remember, may use them to provide, improve and develop Google's products and machine learning, and Google's human reviewers may read, annotate and process them after Google disconnects them from our account ([Gemini API terms](https://aistudio.google.com/docs/terms), checked 2026-11-03).
-We chose this on 2026-11-03 for better Nepali speech (A-92), on 2026-11-04 for chat replies too (A-97), and on 2026-11-07 for everyone in the closed beta, each person told before anything is collected and asked to accept it (A-105); [counsel to review against Nepal Privacy Act s.12(4) and India's DPDP Rules before anyone but the founder uses Sakha; see the drafting notes].
+We chose this on 2026-11-03 for better Nepali speech (A-92), on 2026-11-04 for chat replies too (A-97), on 2026-11-07 for everyone in the closed beta, each person told before anything is collected and asked to accept it (A-105), and on 2026-11-08 for the most personal things when Groq is busy (A-108); [counsel to review against Nepal Privacy Act s.12(4) and India's DPDP Rules before anyone but the founder uses Sakha; see the drafting notes].
 What the providers in use keep:
 
 | Provider | Kept | Longer only if |
@@ -96,7 +96,8 @@ What the providers in use keep:
 | Google (Gemini API) | 55 days to detect abuse; on the free tier, what Google keeps to improve its products has no published limit | The law requires it |
 | Groq | Nothing after answering: zero data retention is turned on for our account ([Groq: your data](https://console.groq.com/docs/your-data), checked 2026-09-29; turned on 2026-09-30) | The law requires it |
 
-A typed message or dump that Sakha recognises as about the most personal things (for example about health, relationships or distress) is answered only by Groq.
+A typed message or dump that Sakha recognises as about the most personal things (for example about health, relationships or distress) is answered by Groq first, and by Google's free tier only when Groq is busy.
+A message that follows Sakha reading your calendar never goes to Google's free tier, and a picture is read only by a provider that keeps nothing.
 Your voice and Talk go to Google whatever they are about, because Sakha cannot know what a clip says before it is heard.
 We send the least content a request needs and never send your account details with it.
 This section is the current list of providers, and we tell you in the app before adding a new one.
@@ -163,7 +164,7 @@ We will tell you in the app before a material change to this policy applies, and
 
 ## 13. Contact
 
-[OPERATOR LEGAL NAME], [REGISTERED ADDRESS].
+[OPERATOR LEGAL NAME], Kathmandu, Nepal.
 Privacy and grievance contact: [NAME], [PRIVACY EMAIL].
 
 ---
@@ -185,14 +186,14 @@ Every claim above maps to code or a decision; do not publish a claim that is not
 | Deleting an item removes the memories built from it | `rights.delete_event`: items, facts it alone supports, orphaned people | Built (#32) |
 | A deleted account or item is not brought back by a restored backup; the record of it holds ids and a time only, for 35 days | `pa_sakha_core.db.erasures`, `db.undone`, [after a restore](../architecture/after-a-restore.md) | Built; `tools/stack.sh drill` ran it on the founder's real backup on 2026-11-07; not yet against RDS (#18) |
 | Consent before anything is collected | One notice accepted with the 18+ (`accounts.passed_gate`, `NOTICE_VERSION`) | Built; no separate consent for sensitive data or transfers, and withdrawal is account deletion, which the text says |
-| Google keeps 55 days and its free tier trains; Groq keeps nothing | `models.free.toml` `retention_days`, `zdr`, `trains`, `allowed_by` (A-92, A-97, A-98, A-100, A-102) | Built; Cerebras, Azure, Pushover and Logfire have no keys in the beta (checked by setting names, 2026-11-07) |
+| Google keeps 55 days and its free tier trains; Groq keeps nothing | `models.free.toml` `retention_days`, `zdr`, `trains`, `allowed_by`, `intimate_allowed_by` (A-92, A-97, A-98, A-100, A-102, A-108) | Built; Cerebras, Azure, Pushover and Logfire have no keys in the beta (checked by setting names, 2026-11-07) |
 | Invite sign-in, codes and tokens as hashes | `db/sign_ins.py`, `auth.InviteProvider` (ADR 0039) | Built |
 | Notes to the team | `pa_sakha_core.feedback`, migration 0069 | Built |
 
 - The honest claim follows [07 section 4.3](../research/07-privacy-legal-safety.md) and [ADR 0009](../adr/0009-security-privacy-baseline.md); "zero-knowledge" and "end-to-end encrypted" are banned words (project rules).
 - Separate consent for sensitive information and for sending it to providers abroad follows Nepal Privacy Act s.12(4) (consent before giving health, family, employment or financial details to anyone else; the Act has no transfer rule) and itemised consent for India's DPDP Rules 2025; see [12](../research/12-legal-drafting-facts.md) for the verified provisions.
 - India DPDP Rule 3 (in force 2027-05-13) needs a notice "understandable independently of any other information", an itemised description of the data and purposes, and links to withdraw consent, exercise rights and complain to the Board; Rule 14(3) caps grievance answers at 90 days and needs the period published ([12](../research/12-legal-drafting-facts.md)).
-- Section 6's promise that a typed intimate message goes only to a provider that keeps nothing is what the router enforces (`NoZdrRouteError`, PR #69): Groq's endpoints are `zdr = true` since A-27.
+- Section 6's promise that a typed intimate message goes to a provider that keeps nothing first is what the router enforces (`NoZdrRouteError`, PR #69): Groq's endpoints are `zdr = true` since A-27, and only a tier whose `intimate_allowed_by` names A-108 adds the free Gemini keys after them; a turn that read the calendar skips every endpoint that trains (`NotOnProviderData`).
   Only the current message is checked (`safety.is_personal` in `chat.py`, `extract.py`, `rituals.py`); earlier messages go with later turns as conversation, and Talk's card carries the last messages to Gemini Live, which A-97 accepted and the text now says.
 - Google's free tier (A-92), for counsel ([report 42](../research/42-gemini-speech-on-the-free-keys.md), checked 2026-11-03):
   The founder decided on 2026-11-03 to use Gemini anyway (A-93).

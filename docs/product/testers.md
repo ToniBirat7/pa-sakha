@@ -27,7 +27,7 @@ Updates come the same way: the founder sends a new APK, and installing it over t
 
 Sakha asks you to confirm you are 18 or older and to accept who reads what you tell it; nothing you say is kept before that.
 Please read that card: Sakha uses Google's Gemini on its free service, which may use what it gets to improve Google's products, and people at Google may read it.
-What you type about the most personal things (a diagnosis, a breakup, pregnancy, abuse and the like) goes only to a service that keeps nothing, but a voice recording reaches Gemini before Sakha knows what was said.
+What you type about the most personal things (a diagnosis, a breakup, pregnancy, abuse and the like) goes first to a service that keeps nothing, and to Gemini when that service is busy; a voice recording reaches Gemini before Sakha knows what was said.
 If you would rather not, do not use Sakha for those things, or do not use it.
 
 ## While testing

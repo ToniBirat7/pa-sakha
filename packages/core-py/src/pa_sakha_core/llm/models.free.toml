@@ -397,16 +397,18 @@ source = "https://api-docs.deepseek.com/quick_start/pricing"
 # The app drops every endpoint that trains unless the tier names the founder's decision that
 # lets Gemini's free keys in (A-92, A-97); what is left serves in order: Gemini's free keys,
 # then Groq's qwen and gpt-oss, then paid Gemini once its key is set (A-30), then Cerebras (no
-# key: A-30 declined the card trial). Intimate turns keep only the ZDR ones (Groq).
+# key: A-30 declined the card trial). Intimate turns keep only the ZDR ones (Groq), and then,
+# in a tier that names A-108 (2026-11-08), the free Gemini keys after them.
 # Chat turns, the morning plan, the quarantined reader and small decisions (A-97, 2026-11-04):
 # "For everything use Gemini, and use Groq as fallback". A decision names Gemini only: the
 # router keeps no other endpoint that trains (DeepSeek stays the evals' last overflow, A-82).
 decider = { chain = ["flash_lite", "flash_31_lite", "qwen", "gpt_oss_20b", "paid_flash_lite", "cerebras_qwen", "deepseek_flash"], allowed_by = "A-97" }
-fast = { chain = ["flash_lite", "flash_31_lite", "qwen", "gpt_oss_120b", "paid_flash_lite", "cerebras_qwen", "cerebras_gpt_oss", "gemma", "deepseek_flash"], allowed_by = "A-97" }
+fast = { chain = ["flash_lite", "flash_31_lite", "qwen", "gpt_oss_120b", "paid_flash_lite", "cerebras_qwen", "cerebras_gpt_oss", "gemma", "deepseek_flash"], allowed_by = "A-97", intimate_allowed_by = "A-108" }
 # Brain dumps and chat captures (A-92): Gemini's free keys first, as the dumps evals have
 # always run, though they train on what they get; A-92 names Gemini only, so no other
-# endpoint that trains is in this chain, and an intimate dump still goes only to its zdr ones.
-extract = { chain = ["flash_lite", "flash_31_lite", "qwen", "gpt_oss_120b", "paid_flash_lite", "cerebras_qwen", "cerebras_gpt_oss"], allowed_by = "A-92" }
+# endpoint that trains is in this chain; an intimate dump goes to its zdr ones, then (A-108) the
+# free Gemini keys.
+extract = { chain = ["flash_lite", "flash_31_lite", "qwen", "gpt_oss_120b", "paid_flash_lite", "cerebras_qwen", "cerebras_gpt_oss"], allowed_by = "A-92", intimate_allowed_by = "A-108" }
 agent = { chain = ["flash_lite", "qwen", "gpt_oss_120b", "paid_flash_lite", "cerebras_gpt_oss", "gemini_flash", "flash_31_lite", "deepseek_flash"] }
 # Background work over a person's memory (A-102, 2026-11-05): the stronger Flash models first,
 # each 20 requests a day per project (about 780 over the keys), then the Flash-Lites and Groq.

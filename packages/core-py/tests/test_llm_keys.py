@@ -481,15 +481,20 @@ def test_evals_reach_a_billed_endpoint_only_after_every_free_one() -> None:
     ]  # fmt: skip
 
 
-def test_intimate_turns_reach_only_groq_with_zdr_never_a_training_endpoint() -> None:
+def test_intimate_turns_go_where_nothing_is_kept_first_and_on_only_where_decided() -> None:
     build = provider_builder(_settings())
     app = Router(FREE, _settings(), build)
-    assert app.chain("fast", intimate=True) == ["qwen", "gpt_oss_120b"]
+    # A-108: chat's and the readers' hard turns go on to the free Gemini keys after Groq's.
+    gemini = ["flash_lite", "flash_31_lite"]
+    assert app.chain("fast", intimate=True) == ["qwen", "gpt_oss_120b", *gemini, "gemma"]
+    assert app.chain("extract", intimate=True) == ["qwen", "gpt_oss_120b", *gemini]
+    # Every other tier keeps a hard turn where nothing is kept.
     assert app.chain("agent", intimate=True) == ["qwen", "gpt_oss_120b"]
     assert app.chain("decider", intimate=True) == ["qwen", "gpt_oss_20b"]
     evals = Router(FREE, _settings(allow_training_endpoints=True), build)
-    # Evals too: no ZDR, no intimate turn.
-    assert evals.chain("fast", intimate=True) == ["qwen", "gpt_oss_120b"]
+    # Evals route as the app: no other endpoint that trains (DeepSeek) and no billed one.
+    assert evals.chain("fast", intimate=True) == ["qwen", "gpt_oss_120b", *gemini, "gemma"]
+    assert evals.chain("agent", intimate=True) == ["qwen", "gpt_oss_120b"]
 
 
 def test_a_provider_without_keys_is_left_out_of_the_chain() -> None:
