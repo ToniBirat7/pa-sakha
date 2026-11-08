@@ -17,10 +17,14 @@ from pa_sakha_core.agent.quarantine import Quarantine
 from pa_sakha_core.agent.refs import Refs
 from pa_sakha_core.agent.tools import user_tools
 from pa_sakha_core.chat import (
+    ASKED_FOR,
     INSTRUCTIONS,
+    LIGHT_TOOLS,
     ChatReply,
     _agent_tools,  # pyright: ignore[reportPrivateUsage]
+    more_tools,
 )
+from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.questions import ask_tool
 
@@ -82,3 +86,62 @@ async def test_the_fixed_part_of_a_chat_request_stays_under_its_limit(
     assert total <= FIXED_CHARS, (
         f"instructions, {sent['tools']} tools and the reply schema are {total} characters"
     )
+
+
+# A hard turn's tools (`chat.LIGHT_TOOLS` and `more_tools`), held under their own size: 12,253
+# characters with the instructions on 2026-11-08 against 18,377 with every tool, about 1,500
+# tokens less a request, so two of its requests come near the minute of a Groq model that keeps
+# nothing (hardening backlog M1).
+LIGHT_CHARS = 12_400
+
+
+async def test_a_hard_turn_is_shown_the_light_tools_and_asks_for_the_rest(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await create_account(sessions, keyring)  # the guard audits the call it lets run
+    tools = [
+        *user_tools(sessions, keyring, user, "Asia/Kathmandu"),
+        ask_tool(sessions, keyring, user),
+    ]
+    hidden = frozenset(t.name for t in tools if t.name not in LIGHT_TOOLS)
+    wanted: set[str] = set()
+    tools.append(more_tools(hidden, wanted))
+    guard = Guard(tools, sessions, keyring, user, Session(tools=frozenset(t.name for t in tools)))
+    seen: list[list[str]] = []
+    sizes: list[int] = []
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del messages
+        seen.append(sorted(t.name for t in info.function_tools))
+        defined = [*info.function_tools, *info.output_tools]
+        sizes.append(
+            sum(
+                len(t.name) + len(t.description or "") + len(json.dumps(t.parameters_json_schema))
+                for t in defined
+            )
+        )
+        if len(seen) == 1:
+            return ModelResponse(parts=[ToolCallPart("more_tools", {"names": ["add_goal"]})])
+        reply = info.output_tools[0]
+        return ModelResponse(
+            parts=[ToolCallPart(reply.name, {"reply": "ok", "risk": "none", "cited": []})]
+        )
+
+    agent = Agent(
+        FunctionModel(respond),
+        deps_type=type(None),
+        output_type=ChatReply,
+        instructions=INSTRUCTIONS,
+        tools=_agent_tools(guard, tools, Quarantine(), [], Refs(), hidden=hidden, wanted=wanted),
+    )
+    await agent.run("Since my divorce I keep forgetting things. Add a goal: sleep by ten.")
+    assert seen[0] == sorted({*LIGHT_TOOLS, "more_tools"})
+    assert seen[1] == sorted({*LIGHT_TOOLS, "more_tools", "add_goal"})
+    total = len(INSTRUCTIONS) + sizes[0]
+    assert total <= LIGHT_CHARS, f"a hard turn's fixed part is {total} characters"
+    # Every tool it may ask for is named by what it is for.
+    assert hidden <= set(ASKED_FOR)
+    # The new tool reads and changes nothing; its schema is a reviewed change.
+    more = next(t for t in tools if t.name == "more_tools")
+    assert (more.tier, more.sinks) == ("read", frozenset({"none"}))
+    assert more.schema_hash == "969bd4c28335afea"

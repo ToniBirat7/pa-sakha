@@ -27,6 +27,7 @@ from pydantic import BaseModel, Field
 from pydantic_ai import Agent, ModelRetry
 from pydantic_ai import Tool as AgentTool
 from pydantic_ai.exceptions import ModelHTTPError, UnexpectedModelBehavior, UsageLimitExceeded
+from pydantic_ai.tools import ToolDefinition
 from sqlalchemy import func, literal, select, tuple_, update
 from sqlalchemy import text as sql
 from sqlalchemy.exc import IntegrityError
@@ -672,6 +673,65 @@ MEMORY_TOOLS = frozenset({"remember_fact", "confirm_fact", "forget_fact"})
 # The tools that put a connected provider's data in front of the model (report 47).
 
 
+# A hard turn (`safety.is_personal`) rides only the routes that keep nothing, which in the beta
+# are Groq's free models: 8,000 tokens a minute against about 5,500 for a request with every
+# tool, so a turn's second request waited for the minute or failed (progress log items 73 and
+# 75, hardening backlog M1). Such a turn is shown these tools, and `more_tools` puts any other
+# in front of the model for its next request.
+LIGHT_TOOLS = frozenset(
+    {
+        "remember_fact", "confirm_fact", "forget_fact", "add_item", "complete_item",
+        "list_items", "search_memory", "ask_user",
+    }
+)  # fmt: skip
+# What each other tool is for, in the few words `more_tools` names it by.
+ASKED_FOR: dict[str, str] = {
+    "add_goal": "a goal, project, milestone or routine",
+    "list_goals": "their goals and projects",
+    "suggest_step": "a step toward a goal",
+    "past_days": "what happened on a day",
+    "past_captures": "what they told Sakha before",
+    "add_up": "a sum of figures",
+    "read_page": "a life area's page",
+    "research": "the web",
+    "read_link": "a link they wrote",
+    "documents": "their files",
+    "calendar_for": "their calendar",
+    "what_sakha_sees": "a picture they sent",
+}
+
+
+class MoreTools(BaseModel):
+    names: list[str] = Field(
+        min_length=1, max_length=4, description="The tools you need, by name, from the list"
+    )
+
+
+def more_tools(hidden: frozenset[str], wanted: set[str]) -> Tool[MoreTools]:
+    """The read tool that shows a light turn's other tools (`LIGHT_TOOLS`): a name it is given
+    is in the model's next request. It changes nothing of the person's."""
+
+    async def check(args: MoreTools) -> str | None:
+        unknown = [n for n in args.names if n not in hidden]
+        return f"no such tool here: {', '.join(unknown)}" if unknown else None
+
+    async def run(args: MoreTools) -> str:
+        wanted.update(args.names)
+        return f"Ready for your next step: {', '.join(args.names)}."
+
+    listed = "; ".join(f"{n} ({ASKED_FOR.get(n, n)})" for n in sorted(hidden))
+    return Tool(
+        "more_tools",
+        "This turn shows you only some of your tools. Before you use one of these, call this "
+        f"with its name: {listed}.",
+        "read",
+        frozenset({"none"}),
+        MoreTools,
+        run,
+        check=check,
+    )
+
+
 def _agent_tools(
     guard: Guard,
     tools: list[Tool[Any]],
@@ -679,14 +739,30 @@ def _agent_tools(
     approvals: list[UUID],
     refs: Refs,
     wrote: list[str] | None = None,
+    *,
+    hidden: frozenset[str] = frozenset(),
+    wanted: set[str] | None = None,
 ) -> list[AgentTool[None]]:
     """Model-facing tools; every call goes through the guard, which validates the arguments.
     The model reads and writes refs where a tool takes or returns a row id (`agent.refs`).
-    `wrote` collects the names of the tools that ran."""
+    `wrote` collects the names of the tools that ran. A tool in `hidden` is left out of each
+    request until its name is in `wanted` (`more_tools`)."""
 
     retried: set[str] = set()
+    shown = wanted if wanted is not None else set[str]()
 
     def bind(tool: Tool[Any]) -> AgentTool[None]:
+        made = _bound(tool)
+        if tool.name in hidden:
+
+            async def prepare(ctx: Any, definition: ToolDefinition) -> ToolDefinition | None:
+                del ctx
+                return definition if tool.name in shown else None
+
+            made.prepare = prepare
+        return made
+
+    def _bound(tool: Tool[Any]) -> AgentTool[None]:
         schema, ids = _shown(tool.args)
         schema = deepcopy(schema)  # each turn its own: the one kept is never handed out
 
@@ -1535,6 +1611,15 @@ async def _turn(
             tools.append(
                 ask_tool(sessions, keyring, user_id, tainted=lambda: guard.session.tainted, now=now)
             )
+        # A hard turn goes only where its minute is small: the light set, and the rest asked for.
+        hidden = (
+            frozenset(t.name for t in tools if t.name not in LIGHT_TOOLS)
+            if intimate
+            else frozenset[str]()
+        )
+        wanted: set[str] = set()
+        if hidden:
+            tools.append(more_tools(hidden, wanted))
         guard = Guard(
             tools,
             sessions,
@@ -1558,7 +1643,9 @@ async def _turn(
             deps_type=type(None),
             output_type=ChatReply,
             instructions=INSTRUCTIONS + (CRISIS_CARE if in_crisis else ""),
-            tools=_agent_tools(guard, tools, quarantine, approvals, refs, ran),
+            tools=_agent_tools(
+                guard, tools, quarantine, approvals, refs, ran, hidden=hidden, wanted=wanted
+            ),
         )
         goal_lines = "\n".join(goals.splitlines()[:GOAL_LINES])
         earlier = _before(past, late, turn_id if task else None)
