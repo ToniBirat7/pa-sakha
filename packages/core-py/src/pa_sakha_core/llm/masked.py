@@ -34,7 +34,9 @@ from pydantic_ai.models import ModelRequestContext
 
 from pa_sakha_core.masking import Vault
 
-_OPEN = re.compile(r"\[(m[0-9]*( [a-z_ ]*)?)?$")  # a handle still being written
+# A handle still being written, in every form `Vault.unmask` reads: "[M1 Money", "[ m1" and a
+# "$m1" that may yet become "$m12" showed raw, or showed the wrong figure, until they ended.
+_OPEN = re.compile(r"(?:\[\s*(?:[mM](?:[0-9]+(?:\b[^\]\n]{0,24})?)?)?|\$\s?(?:m[0-9]*)?)$")
 
 
 def _strings(value: Any, change: Callable[[str], str]) -> Any:

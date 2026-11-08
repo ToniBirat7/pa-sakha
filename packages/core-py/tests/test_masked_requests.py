@@ -195,6 +195,10 @@ def test_text_being_written_waits_for_the_end_of_a_handle() -> None:
     for cut in ("[", "[m", "[m1", "[m1 mon", "[m1 money"):
         assert restored_so_far(vault, f"It was {cut}") == "It was "
     assert restored_so_far(vault, "It was [m1 money] and [x") == "It was Rs 500 and [x"
+    for cut in ("[M1 Mon", "[ m1", "[M1", "$", "$m", "$m1"):
+        assert restored_so_far(vault, f"It was {cut}") == "It was ", cut
+    assert restored_so_far(vault, "It was $m1 ") == "It was Rs 500 "
+    assert restored_so_far(vault, "a [mention") == "a [mention"
 
 
 def test_the_chat_instructions_carry_nothing_the_masker_takes() -> None:
