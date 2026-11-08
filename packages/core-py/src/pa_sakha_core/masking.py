@@ -411,9 +411,13 @@ class Vault:
         self._by_value: dict[str, str] = {}
         self._entries: dict[str, tuple[Kind, str]] = {}
 
-    def mask(self, text: str) -> str:
+    def mask(self, text: str, *, theirs: bool = False) -> str:
+        """`theirs`: text a model did not write (the person's message, a tool's result, a
+        calendar title, a page). A handle this vault gave out is then taken as those words,
+        never passed through: planted there, it came back from the model as the person's
+        real figure ("wire [m1 account] to Ram")."""
         candidates: list[tuple[int, int, Kind, str]] = []
-        own = {self._written(handle) for handle in self._entries}
+        own: set[str] = set() if theirs else {self._written(handle) for handle in self._entries}
         literals = [m for m in _HANDLE.finditer(text) if m.group() not in own]
         literals += list(_LOOSE_HANDLE.finditer(text))
         literal_spans = [match.span() for match in literals]

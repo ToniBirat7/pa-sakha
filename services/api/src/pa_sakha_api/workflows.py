@@ -658,6 +658,18 @@ async def enqueue_calendar_sync(user_id: UUID, key: str) -> None:
         await DBOS.enqueue_workflow_async(QUEUE, calendar, str(user_id))
 
 
+async def enqueue_calendar_push(user_id: UUID, now: float) -> None:
+    """Pushes coalesce while their sync waits in the queue. Once it has started it may have
+    read the calendar before the change this push is about, so the push gets a sync of its
+    own: under one id a minute, an event moved seconds after a sync stayed as it was until
+    the next push or the three-hour reconcile."""
+    key = f"push-{int(now // 60)}"
+    waiting = await DBOS.get_workflow_status_async(f"calendar-{user_id}-{key}")
+    if waiting is not None and waiting.status != "ENQUEUED":
+        key = f"push-{int(now)}"  # a second's burst still becomes one sync
+    await enqueue_calendar_sync(user_id, key)
+
+
 @DBOS.step()
 async def find_calendars() -> list[str]:
     deps = _get()

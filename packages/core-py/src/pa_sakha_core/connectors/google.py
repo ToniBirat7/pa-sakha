@@ -19,7 +19,7 @@ Checked 2026-09-28 against Google's documentation:
 
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 from urllib.parse import urlencode
 
 import httpx2
@@ -143,11 +143,16 @@ class HttpGoogleCalendar:
         response = await self._http.post(
             TOKEN_URL, data={"client_id": self._id, "client_secret": self._secret, **form}
         )
-        if response.status_code == 400 and response.json().get("error") == "invalid_grant":
-            raise GrantRevoked("invalid_grant")
-        if response.status_code != 200:
+        try:
+            body = response.json()
+        except ValueError:  # a proxy's page: raised as itself, the callback answered 500
+            body = None
+        if response.status_code == 400 and isinstance(body, dict):
+            if cast(dict[str, Any], body).get("error") == "invalid_grant":
+                raise GrantRevoked("invalid_grant")
+        if response.status_code != 200 or not isinstance(body, dict):
             raise GoogleError(f"token endpoint {response.status_code}")
-        return response.json()
+        return cast(dict[str, Any], body)
 
     async def exchange(self, *, code: str, redirect_uri: str) -> Tokens:
         body = await self._token(

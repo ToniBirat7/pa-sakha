@@ -241,7 +241,7 @@ async def turn_out(
     )
 
 
-def _too_many() -> HTTPException:
+def too_many() -> HTTPException:
     return HTTPException(
         status.HTTP_429_TOO_MANY_REQUESTS,
         "Sakha is still answering your last messages. Try again in a moment.",
@@ -266,15 +266,15 @@ async def chat(
                 principal, sessions, keyring, runtime, body.text, body.timezone, body.forwarded,
                 client_id=body.id, spoken=body.spoken,
             ),
-            urgent=_in_crisis(body.text, body.forwarded),
+            urgent=in_crisis(body.text, body.forwarded),
         )  # fmt: skip
     except TooManyTurnsError:
-        raise _too_many() from None
+        raise too_many() from None
     # Shielded: a client that leaves stops waiting, and the turn runs on to store its reply.
     return await asyncio.shield(turn)
 
 
-def _in_crisis(text: str, forwarded: str | None) -> bool:
+def in_crisis(text: str, forwarded: str | None) -> bool:
     """Crisis words, which are answered past the cap on turns at once (`Turns.start`)."""
     return is_crisis(text) or (forwarded is not None and is_crisis(forwarded))
 
@@ -309,10 +309,10 @@ async def chat_stream(
                 principal, sessions, keyring, runtime, body.text, body.timezone, body.forwarded,
                 client_id=body.id, say=say, spoken=body.spoken,
             ),
-            urgent=_in_crisis(body.text, body.forwarded),
+            urgent=in_crisis(body.text, body.forwarded),
         )  # fmt: skip
     except TooManyTurnsError:
-        raise _too_many() from None
+        raise too_many() from None
     return StreamingResponse(
         watch(said, turn),
         media_type="text/event-stream",

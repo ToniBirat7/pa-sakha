@@ -17,7 +17,16 @@ from pa_sakha_core.db.session import user_session
 from pa_sakha_core.memory.gate import Candidate, FactContent, gate
 from pa_sakha_core.memory.pages import draft_pages
 from pa_sakha_core.memory.retrieve import retrieve
-from pa_sakha_core.memory.store import Sealer, confirm, correct, forget, load_facts, remember
+from pa_sakha_core.memory.store import (
+    EntityContent,
+    Sealer,
+    UnfitContent,
+    confirm,
+    correct,
+    forget,
+    load_facts,
+    remember,
+)
 
 Sessions = async_sessionmaker[AsyncSession]
 NOW = datetime(2026, 9, 26, tzinfo=UTC)
@@ -942,3 +951,19 @@ async def test_a_value_that_replaces_a_filed_one_stays_where_it_was_filed(
         (rent,) = await load_facts(Sealer(session, keyring, user), session, ("active",))
     assert (rent.content.value, rent.content.domain) == ("Rs 20000", "money")
     assert draft_pages([rent], {}, NOW) == []
+
+
+async def test_content_that_does_not_fit_its_model_is_named_without_its_words(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """Pydantic's error quotes its input, and a sealed row's input is the person's words;
+    they reached the journal through a traceback and DBOS's unsealed error column."""
+    user = await _user(sessions, keyring)
+    row_id = uuid7()
+    async with user_session(sessions, user) as session:
+        sealer = Sealer(session, keyring, user)
+        blob = await sealer.seal("facts", row_id, EntityContent(name="my knee since the fall"))
+        with pytest.raises(UnfitContent) as raised:
+            await sealer.open(FactContent, "facts", row_id, blob)
+    assert "knee" not in str(raised.value) and raised.value.__cause__ is None
+    assert raised.value.__suppress_context__

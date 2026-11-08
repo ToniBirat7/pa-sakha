@@ -36,7 +36,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid7
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -46,7 +46,13 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Entity, Fact, IndexSegment, User
 from pa_sakha_core.memory import gate, text
 from pa_sakha_core.memory.gate import FactContent
-from pa_sakha_core.memory.store import Sealer, load_entities, load_facts, own_names
+from pa_sakha_core.memory.store import (
+    Sealer,
+    UnfitContent,
+    load_entities,
+    load_facts,
+    own_names,
+)
 from pa_sakha_core.memory.text import (
     STOPWORDS,
     fold,
@@ -366,7 +372,7 @@ async def _from_segment(
     try:
         columns = await sealer.open(Columns, SEGMENTS, row.id, row.content)
     # A damaged blob, or a segment left under a key version that was destroyed since.
-    except DecryptionError, KeyShreddedError, ValidationError:
+    except DecryptionError, KeyShreddedError, UnfitContent:
         return None
     dead: set[int] = set()
     if row.version != version:

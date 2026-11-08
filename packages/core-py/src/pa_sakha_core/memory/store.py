@@ -17,7 +17,7 @@ from decimal import Decimal
 from typing import Literal, cast
 from uuid import UUID, uuid7
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -48,6 +48,20 @@ from pa_sakha_core.memory.text import across_scripts, fold, normalize, phonetic_
 
 Action = Literal["added", "reinforced", "superseded", "conflict", "rejected"]
 LIVE: tuple[FactStatus, ...] = ("active", "pending", "conflict")
+
+
+class UnfitContent(ValueError):
+    """Opened content that does not fit its model. Pydantic's own error quotes the input, the
+    person's words, into the journal and DBOS's unsealed error column; this one names only
+    the table and the model."""
+
+
+def _fit[M: BaseModel](model: type[M], table: str, raw: bytes, context: dict[str, object]) -> M:
+    try:
+        return model.model_validate_json(raw, context=context)
+    except ValidationError as error:
+        problems = error.error_count()
+        raise UnfitContent(f"{table} content does not fit {model.__name__} ({problems})") from None
 
 
 class EntityContent(BaseModel):
@@ -98,10 +112,8 @@ class Sealer:
     async def open[M: BaseModel](
         self, model: type[M], table: str, row_id: UUID, blob: bytes, column: str = "content"
     ) -> M:
-        return model.model_validate_json(
-            await self._open_raw(table, row_id, blob, column),
-            context={"sensitivity_cache": self._sensitivity_cache},
-        )
+        raw = await self._open_raw(table, row_id, blob, column)
+        return _fit(model, table, raw, {"sensitivity_cache": self._sensitivity_cache})
 
     async def open_matching_fact(
         self, row_id: UUID, blob: bytes, predicate: str
@@ -113,9 +125,7 @@ class Sealer:
             field = cast(dict[str, object], data).get("predicate")
             if isinstance(field, str) and normalize(field) != predicate:
                 return None
-        return FactContent.model_validate_json(
-            raw, context={"sensitivity_cache": self._sensitivity_cache}
-        )
+        return _fit(FactContent, "facts", raw, {"sensitivity_cache": self._sensitivity_cache})
 
     async def open_raw(
         self, table: str, row_id: UUID, blob: bytes, column: str = "content"

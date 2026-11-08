@@ -248,6 +248,22 @@ async def test_runs_are_metered_at_registry_prices(sessions: Sessions, keyring: 
     assert prompt_hash("a", "bc") != prompt_hash("ab", "c") != prompt_hash("abc")
 
 
+async def test_an_answer_outlives_a_ledger_that_cannot_be_written(
+    sessions: Sessions, keyring: Keyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The write after a run had no guard: a ledger still slow when the run ended raised in
+    place of an answer the model had given, and whose tools may already have written."""
+    from pa_sakha_core.llm import runtime as module
+
+    async def slow(*args: object, **kwargs: object) -> None:
+        raise TimeoutError
+
+    monkeypatch.setattr(module, "record_calls", slow)
+    user = await create_account(sessions, keyring)
+    result = await _runtime(sessions).run(Agent(), "plan my day", user_id=user, tier="fast")
+    assert result.output
+
+
 async def test_provider_errors_fall_back_and_are_metered_on_the_fallback(
     sessions: Sessions, keyring: Keyring
 ) -> None:

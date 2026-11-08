@@ -479,6 +479,20 @@ async def test_a_push_notification_brings_in_a_new_event(
         return "Late call" in [e["title"] for e in today]
 
     await _until(arrived)
+    # A change a few seconds after that sync, in the same minute: under one id a minute
+    # its push was taken for the finished sync and nothing read it.
+    calendar.google.put(
+        GoogleEvent("later", False, "Later call", "", end - timedelta(minutes=2), end)
+    )
+    assert (
+        await calendar.client.post("/v1/webhooks/google-calendar", headers=real)
+    ).status_code == 200
+
+    async def also() -> bool:
+        today = (await calendar.client.get("/v1/calendar/today", headers=headers)).json()
+        return "Later call" in [e["title"] for e in today]
+
+    await _until(also)
 
 
 async def _own_channels(api: CalendarApi, sessions: Sessions, user_id: UUID) -> list[str]:

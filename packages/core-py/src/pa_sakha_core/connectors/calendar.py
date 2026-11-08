@@ -238,13 +238,19 @@ async def sync(
                 await google.stop(access, channel_id=old_channel[0], resource_id=old_channel[1])
             except GoogleError:
                 pass  # it expires on its own
-        channel = await google.watch(
-            access,
-            channel_id=str(uuid4()),
-            address=webhook,
-            token=token,
-            until=now + CHANNEL_LIFETIME,
-        )
+        try:
+            channel = await google.watch(
+                access,
+                channel_id=str(uuid4()),
+                address=webhook,
+                token=token,
+                until=now + CHANNEL_LIFETIME,
+            )
+        except GoogleError as error:
+            # The changes are written all the same; without a channel the sweep keeps
+            # asking. Raised, it threw the delta away on every sync, and the calendar
+            # stood still while the connection said "connected".
+            log.warning("a calendar's push channel was refused: %s", type(error).__name__)
     stored = overtaken = False
     try:
         async with user_session(sessions, user_id) as session:

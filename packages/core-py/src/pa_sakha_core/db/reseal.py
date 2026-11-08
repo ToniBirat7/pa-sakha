@@ -211,7 +211,8 @@ async def reseal_files(
             if open_sealed(key, new, aad=aad) != plain:
                 raise DecryptionError("a file sealed again did not open to what it held")
             new_sha256 = hashlib.sha256(new).hexdigest()
-            blobs.put(blob_key(user_id, attachment_id, new_sha256), new)
+            new_key = blob_key(user_id, attachment_id, new_sha256)
+            blobs.put(new_key, new)
             moved = await db.scalars(
                 text(
                     "UPDATE attachments SET blob_sha256 = :new WHERE user_id = :user "
@@ -219,7 +220,13 @@ async def reseal_files(
                 ),
                 {"new": new_sha256, "user": user_id, "id": attachment_id, "old": sha256},
             )
-            done += len(moved.all())
+            if not moved.all():
+                # The file was deleted (or moved) since it was listed: nothing names the new
+                # copy, and the deletion listed the copies before it was written, so the
+                # person's deleted file stayed in the store under their live key.
+                blobs.delete(new_key)
+                continue
+            done += 1
     return done
 
 
@@ -378,6 +385,15 @@ async def finish(
     return left, await destroy(sessions, keyring, blobs, user_id, keep=keep)
 
 
+async def _has_a_key(sessions: Sessions, keyring: Keyring, user_id: UUID) -> bool:
+    try:
+        async with user_session(sessions, user_id) as db:
+            await keyring.current(db, user_id)
+    except KeyShreddedError:
+        return False
+    return True
+
+
 async def sweep(
     sessions: Sessions, keyring: Keyring, blobs: BlobStore, *, keep: timedelta = KEEP
 ) -> dict[UUID, str]:
@@ -389,7 +405,13 @@ async def sweep(
         try:
             left, destroyed = await finish(sessions, keyring, blobs, user_id, keep=keep)
         except KeyShreddedError:
-            outcomes[user_id] = "deleted"
+            if not await _has_a_key(sessions, keyring, user_id):
+                outcomes[user_id] = "deleted"
+                continue
+            # A row or file names a key version the account does not hold: the rotation
+            # can never finish, and was called "deleted" with no word to anyone.
+            log.error("a rotation did not finish: %s", "KeyShreddedError")
+            outcomes[user_id] = "KeyShreddedError"
         except Exception as exc:
             log.error("a rotation did not finish: %s", type(exc).__name__)
             outcomes[user_id] = type(exc).__name__

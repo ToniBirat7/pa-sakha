@@ -200,3 +200,26 @@ async def test_the_morning_plan_asks_about_a_part_of_life_nobody_spoke_of(
     (said,) = [m["text"] for m in messages if m["role"] == "user"]
     assert said == f"Q: {card['question']}\nA: My own business or shop"
     assert (await api.client.get("/v1/questions", headers=headers)).json() == []
+
+
+async def test_an_answer_past_the_cap_on_turns_leaves_its_card_open(
+    api: Api, sessions: Sessions, keyring: Keyring
+) -> None:
+    """A card's answer is a turn: settled before the cap was checked, an answer the turn
+    could not take closed its card with no message for the sweep to find."""
+    headers = await api.adult("user_answering_at_the_cap")
+    user = await find_identity(sessions, PROVIDER, "user_answering_at_the_cap")
+    assert user is not None and api.app is not None
+    await _ask(sessions, keyring, user, "Which meeting should I move?")
+    (card,) = (await api.client.get("/v1/questions", headers=headers)).json()
+    turns = api.app.state.turns
+    turns._theirs[user] += 3  # pyright: ignore[reportPrivateUsage]
+    try:
+        body = {"answers": [{"id": card["id"], "chosen": [OPTIONS[0]]}], "timezone": KTM}
+        busy = await api.client.post("/v1/questions/answers", headers=headers, json=body)
+    finally:
+        turns._theirs[user] -= 3  # pyright: ignore[reportPrivateUsage]
+    assert busy.status_code == 429
+    assert [c["id"] for c in (await api.client.get("/v1/questions", headers=headers)).json()] == [
+        card["id"]
+    ]

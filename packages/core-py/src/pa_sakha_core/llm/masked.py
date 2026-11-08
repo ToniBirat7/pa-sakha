@@ -96,14 +96,24 @@ def masked_request(
             seen[text] = vault.mask(text)
         return seen[text]
 
+    # Only a model's own parts may hold a handle the vault gave out; a request's parts are
+    # the person's words, our prompt and tools' results, which can carry someone else's.
+    def strict(text: str) -> str:
+        key = f"\0{text}"  # its own place in `seen`: the same words may differ when theirs
+        if key not in seen:
+            seen[key] = vault.mask(text, theirs=True)
+        return seen[key]
+
     parameters = context.model_request_parameters
     said = parameters.instruction_parts
     if said:
-        hidden = [dataclasses.replace(p, content=mask(p.content)) for p in said]
+        hidden = [dataclasses.replace(p, content=strict(p.content)) for p in said]
         parameters = dataclasses.replace(parameters, instruction_parts=hidden)
     return dataclasses.replace(
         context,
-        messages=[_message(m, mask) for m in context.messages],
+        messages=[
+            _message(m, strict if isinstance(m, ModelRequest) else mask) for m in context.messages
+        ],
         model_request_parameters=parameters,
     )
 

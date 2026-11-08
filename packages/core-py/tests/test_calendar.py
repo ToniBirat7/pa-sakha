@@ -101,6 +101,23 @@ async def _today(sessions: Sessions, keyring: Keyring, user: UUID, day: date = T
         return [e.line() for e in await events_on(db, keyring, user, day, KTM)]
 
 
+class NoChannels(FakeGoogleCalendar):
+    async def watch(
+        self, access_token: str, *, channel_id: str, address: str, token: str, until: datetime
+    ) -> Any:
+        raise GoogleError("400")
+
+
+async def test_a_refused_push_channel_still_lets_the_changes_in(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    google = NoChannels()
+    google.put(_event("standup", "Standup with Ram", _at(9), _at(9, 30)))
+    user = await _connected(sessions, keyring, google)
+    assert await sync(sessions, keyring, google, user, webhook=HOOK, now=NOW) == "synced"
+    assert await _today(sessions, keyring, user) == ["09:00-09:30 Standup with Ram"]
+
+
 async def test_a_first_sync_fills_the_day_sealed(
     sessions: Sessions, keyring: Keyring, owner_engine: AsyncEngine
 ) -> None:
@@ -453,6 +470,19 @@ async def test_token_errors_map_to_revoked_access() -> None:
         await google.access_token("refresh-1")
     form = parse_qs(seen.requests[0][3])
     assert form["grant_type"] == ["refresh_token"] and form["client_secret"] == ["client-secret"]
+
+
+async def test_a_token_answer_that_is_no_json_is_googles_error() -> None:
+    """A proxy's HTML page on a 400: raised as a ValueError, the OAuth callback, which
+    catches GoogleError, answered 500 instead of saying the connection failed."""
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        del request
+        return httpx2.Response(400, text="<html>Bad Request</html>")
+
+    google, _ = _google(handler)
+    with pytest.raises(GoogleError):
+        await google.exchange(code="c", redirect_uri="https://app.invalid/cb")
 
 
 async def test_changes_follow_pages_and_keep_the_same_parameters() -> None:

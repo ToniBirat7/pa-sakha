@@ -91,6 +91,5 @@ async def google_calendar_webhook(
         return Received(received=True)  # the channel just opened
     user_id = await channel_owner(sessions, keyring, channel_id, channel_token)
     if user_id is not None:
-        minute = int(time.time() // 60)  # a burst of notifications becomes one sync
-        await workflows.enqueue_calendar_sync(user_id, f"push-{minute}")
+        await workflows.enqueue_calendar_push(user_id, time.time())
     return Received(received=True)

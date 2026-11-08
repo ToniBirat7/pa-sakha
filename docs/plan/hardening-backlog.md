@@ -213,3 +213,27 @@ Two more read-only reviews: how a fact is written, settled, corrected and filed;
 | W16 | `may_nudge` is written but nothing reads it | open: the nudges it was for are not built; left for them |
 | W17 | `beta feedback` lost every note it had already marked read when one note could not be opened, and a burst of notes all counted the same nine | done: each note opens on its own and one that fails stays unread, logged by its error's type alone; a lock before the day's count |
 | W18 | A night whose data cannot be opened (keys gone) was tried twice more, 30 s apart, each holding one of memory's eight slots, so eight such nights stopped every capture's sorting behind them | done: given up at once, as rituals, reminders and the calendar already were |
+
+## Review of 2026-11-09, at first light: keys, the model runtime and the masker, the calendar
+
+Three more read-only reviews: sealing and keys; `LlmRuntime`, the router and the masker; the calendar, reminders and question cards.
+15 findings, each read in the code and, where fixed, reproduced in a test that fails before the fix.
+The gates on training endpoints, intimate turns and provider data held under the review, as did reminders and the one question a turn.
+
+| # | What | State |
+|---|---|---|
+| K1 | A sealed row that no longer fits its model raised pydantic's error, which quotes its input: the person's words reached the journal through a traceback and DBOS's unsealed error column | done: `memory.store.UnfitContent` names the table and model only |
+| K2 | The daily rotation sweep called a live account "deleted" when one row named a key version the account does not hold, so its rotation never finished and nobody heard | done: "deleted" only when the account has no key; otherwise an error-level line |
+| K3 | A file deleted while it was being sealed again kept a new copy under the live key, named by no row, until the blob sweep a day later | done: the new copy is removed when no row takes it |
+| L1 | Paid Gemini answers are metered at the free price: both endpoints report one model name and the ledger takes the first in the chain | open: dormant until a paid key is set; the fix meters by the endpoint that answered (`Attempt.endpoint` names the provider), which needs the streamed path read in pydantic-ai first |
+| L2 | A handle the masker gave out, written into someone else's words (a calendar title, a page), passed through and came back from the model as the person's real figure | done: a request's parts are masked with `theirs`, so such a handle is held as words; only a model's own parts keep one |
+| L3 | The ledger write after a run had no guard: a database still slow then raised in place of an answer already given | done: logged at error level, the answer kept |
+| L4 | A stream that breaks while read is sent again whole, and the first request's tokens are never metered | open: low; the free routes are not billed, and the token budget counts the second request |
+| L5 | A handle cut differently (`[M1 Money`, a `$m1` that becomes `$m12`) can show for a moment while a reply streams | open: low; the stored reply is right; wants the `_OPEN` pattern to follow `_HANDLE` |
+| C1 | Every push in a minute shared one workflow id, so a change made seconds after a sync was never read until the next push or the three-hour reconcile | done: pushes coalesce only while their sync waits in the queue |
+| C2 | A push channel Google refused failed the whole sync, so the calendar stood still while it showed "connected" | done: the changes are written and the sweep keeps asking |
+| C3 | A full sync expands never-ending series with no end time and can pass the 40-page cap, failing every sweep | open: wants Google's expansion measured; a `timeMax` a year out would bound it |
+| C4 | A card's answer was settled before its turn, outside the cap on turns and the shield, so a client that left lost it with its card closed | done: settled and answered in one task under the cap; past it the card stays open and the answer gets 429 |
+| C5 | A token answer from Google that was not JSON raised past the OAuth callback as a 500 | done: it is Google's error, and the callback says the connection failed |
+| C6 | Reconnecting while the first sync still runs lets the old grant's events land on the new connection | open: low; wants the connection id compared, not only the sync token |
+| C7 | Disconnecting calls Google up to three times with a transaction open | open: low; the pattern report 29 D5 removed from the sync |

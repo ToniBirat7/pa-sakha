@@ -493,3 +493,58 @@ async def test_the_sweep_finishes_what_was_started_and_passes_over_the_rest(
     assert second[asha] == second[chandra] == "destroyed"
     assert await _versions(sessions, asha) == await _versions(sessions, chandra) == {2: False}
     assert not {asha, chandra} & set(await sweep(rotator, keyring, blobs))
+
+
+async def test_a_row_under_a_version_the_account_lacks_is_no_deleted_account(
+    sessions: Sessions, rotator: Sessions, keyring: Keyring, tmp_path: Path
+) -> None:
+    """A damaged header, or a row brought back from elsewhere, names a key version the
+    account does not hold: its rotation can never finish, and the sweep said "deleted"."""
+    user = await _person(sessions, keyring)
+    await start(rotator, keyring, user)
+    async with user_session(rotator, user) as db:
+        message = (await db.scalars(select(Message.id).limit(1))).one()
+        aad = field_aad(user, "messages", "content", message)
+        await db.execute(
+            text("UPDATE messages SET content = :c WHERE id = :id"),
+            {"c": seal(os.urandom(32), 7, b"{}", aad=aad), "id": message},
+        )
+    outcomes = await sweep(rotator, keyring, LocalBlobStore(tmp_path))
+    assert outcomes[user] == "KeyShreddedError"
+
+
+async def test_a_file_deleted_while_it_is_sealed_again_leaves_no_new_copy(
+    sessions: Sessions,
+    rotator: Sessions,
+    keyring: Keyring,
+    owner_engine: AsyncEngine,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The deletion lists the stored copies before it commits; a copy sealed again after the
+    listing was named by no row and kept the deleted file under the live key."""
+    from pa_sakha_core.db import reseal as module
+
+    blobs = LocalBlobStore(tmp_path)
+    user = await create_account(sessions, keyring)
+    async with user_session(sessions, user) as db:
+        stored = await store_document(
+            db, keyring, blobs, user, name="plan.txt", mime="text/plain", data=b"my plan",
+            mine=False,
+        )  # fmt: skip
+    prefix = blob_prefix(user, stored.attachment_id)
+    [first] = blobs.keys(prefix)
+    await start(rotator, keyring, user)
+    listed = module._files  # pyright: ignore[reportPrivateUsage]
+
+    async def deleted_after_listing(db: AsyncSession, user_id: UUID) -> list[tuple[UUID, str]]:
+        files = await listed(db, user_id)
+        async with owner_engine.begin() as connection:
+            await connection.execute(
+                text("DELETE FROM attachments WHERE id = :id"), {"id": stored.attachment_id}
+            )
+        return files
+
+    monkeypatch.setattr(module, "_files", deleted_after_listing)
+    assert await reseal_files(rotator, keyring, blobs, user) == 0
+    assert blobs.keys(prefix) == [first]  # the old copy is the deletion's to remove

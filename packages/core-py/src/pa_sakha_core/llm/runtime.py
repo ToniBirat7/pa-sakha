@@ -327,9 +327,12 @@ class LlmRuntime:
                 # Billed requests are recorded even when the run fails or hits its cost limit,
                 # and every attempt, answered or not, for the ops health report.
                 if unrecorded or attempts:  # most runs have written everything already
-                    async with user_session(self._sessions, user_id) as session:
-                        await record_calls(session, user_id, unrecorded, self.registry.version)
-                        record_attempts(session, attempts)
+                    try:
+                        async with user_session(self._sessions, user_id) as session:
+                            await record_calls(session, user_id, unrecorded, self.registry.version)
+                            record_attempts(session, attempts)
+                    except Exception as exc:  # raised here, it took the place of the answer
+                        log.error("model calls not recorded: %s", type(exc).__name__)
                 span.set_attributes(
                     {
                         "pa_sakha.calls": len(calls),
