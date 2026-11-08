@@ -82,7 +82,7 @@ pub struct Question {
     pub multi: bool,
     pub tainted: bool,
     #[serde(default)]
-    pub ritual: bool,
+    pub confirms: bool,
 }
 
 #[derive(Debug, Deserialize)]

@@ -100,8 +100,8 @@ async fn sign_in_confirm_and_capture_against_the_api() {
         (1, "extracted", true)
     );
 
-    // The evening's card of facts (C1): a fact held back as unsure, the evening run on the
-    // test server, the card read and answered as the pill does.
+    // A card of facts (C1): a fact held back as unsure, the evening run on the test server,
+    // the card read and answered as the pill does.
     let access = &tokens.access_token;
     let id = auth::client_id();
     let maybe = "Maybe: Dai, birthday: Kartik 4.";
@@ -149,8 +149,14 @@ async fn sign_in_confirm_and_capture_against_the_api() {
             .status()
             .is_success()
     );
+    // The dump raised the card of facts itself (report 53 section 4); the evening raises no
+    // second one for the same fact.
     let asked = api.questions(access).await.unwrap();
-    let card = asked.iter().find(|q| q.ritual).expect("the evening's card");
+    assert_eq!(asked.iter().filter(|q| q.confirms).count(), 1, "{asked:?}");
+    let card = asked
+        .iter()
+        .find(|q| q.confirms)
+        .expect("the card of facts");
     assert_eq!(card.options, ["Dai: birthday Kartik 4"]);
     api.answer(
         access,

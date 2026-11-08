@@ -18,7 +18,8 @@ export type Question = {
   options: string[]
   multi: boolean
   tainted: boolean
-  ritual: boolean
+  /** A card of facts to keep as true: the evening's, or one a dump or chat left unsure. */
+  confirms: boolean
 }
 
 export type View = 'loading' | 'sign-in' | 'adult' | 'capture'
@@ -80,10 +81,10 @@ export function keysLine(options: number): string {
 }
 
 /** What the pill says once a card is answered. A reply, when the answer starts one, is read in
- * chat; the evening's card of facts starts none unless the person wrote something. */
+ * chat; a card of facts starts none unless the person wrote something. */
 export function answeredNote(question: Question, other: string | null, skip: boolean): string {
   if (skip) return 'Skipped. Sakha works with what it has.'
-  if (question.ritual && !other) return 'Kept as true.'
+  if (question.confirms && !other) return 'Kept as true.'
   return "Answered. Sakha's reply is in chat."
 }
 

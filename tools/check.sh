@@ -97,17 +97,23 @@ desktop() {
   step desktop sign-in and capture against the e2e server
   .venv/bin/python services/api/tests/e2e_server.py --port 8011 &
   server=$!
-  trap 'kill $server 2>/dev/null || true' RETURN
+  # EXIT, not RETURN: a failing step ends the script under `set -e` and skips a RETURN trap,
+  # which left the server holding the port for the next run.
+  trap 'kill $server 2>/dev/null || true' EXIT
   for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:8011/health && break; sleep 1; done
   (cd apps/desktop/src-tauri && PA_SAKHA_E2E_API=http://127.0.0.1:8011 cargo test --locked --test native_flow)
+  kill $server 2>/dev/null || true
+  trap - EXIT
 }
 
 mobile() {
   step android bundle
   out=$(mktemp -d)
-  trap 'rm -rf "$out" apps/mobile/.expo' RETURN
+  trap 'rm -rf "${out:?}" apps/mobile/.expo' EXIT
   (cd apps/mobile && CI=1 pnpm exec expo export --platform android --output-dir "$out")
   within "android bundle" "$ANDROID_BUNDLE" "$(cat "$out"/_expo/static/js/android/*.hbc | wc -c)"
+  rm -rf "${out:?}" apps/mobile/.expo
+  trap - EXIT
 }
 
 stack() {

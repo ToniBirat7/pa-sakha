@@ -81,7 +81,7 @@ describe('a question card in the pill', () => {
     expect(keysLine(2)).toMatch(/^1 or 2 to pick/)
     expect(keysLine(4)).toMatch(/^1 to 4 to pick/)
   })
-  it('says where the reply is, and that a tap on the evening card keeps the facts', () => {
+  it('says where the reply is, and that a tap on a card of facts keeps them', () => {
     const asked = {
       id: '1',
       header: 'Which bank',
@@ -89,12 +89,12 @@ describe('a question card in the pill', () => {
       options: ['NIC Asia', 'Nabil'],
       multi: false,
       tainted: false,
-      ritual: false,
+      confirms: false,
     }
     expect(answeredNote(asked, null, false)).toBe("Answered. Sakha's reply is in chat.")
     expect(answeredNote(asked, null, true)).toMatch(/^Skipped/)
-    const evening = { ...asked, ritual: true, multi: true }
-    expect(answeredNote(evening, null, false)).toBe('Kept as true.')
-    expect(answeredNote(evening, 'Dai is Kartik 5', false)).toMatch(/in chat/)
+    const facts = { ...asked, confirms: true, multi: true }
+    expect(answeredNote(facts, null, false)).toBe('Kept as true.')
+    expect(answeredNote(facts, 'Dai is Kartik 5', false)).toMatch(/in chat/)
   })
 })
