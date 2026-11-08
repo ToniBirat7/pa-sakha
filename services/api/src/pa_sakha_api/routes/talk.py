@@ -465,6 +465,12 @@ class Talk:
             await self._send({"type": "read", "text": out.reply, "cloud": False})
         if turn.crisis:
             return  # the front is not asked to say it: the device reads it (`_crisis`)
+        if self._live is not live and not out.provider_data:
+            # Google ended the session while the brain worked: the call it asked is gone, so
+            # the answer is handed to the session open now, as a result that landed.
+            self._landed.append(out)
+            await self._flush()
+            return
         status = turn_status(held=out.held, needs_yes=bool(out.approvals))
         await self._answer(live, turn, fc, brain_answer(say, status))
 
@@ -488,6 +494,10 @@ class Talk:
             workflow_id = await workflows.enqueue_task(user_id, task_id, message_id, self._timezone)
             async with user_session(state.sessions, user_id) as db:
                 await tasks.mark(db, user_id, task_id, "queued", workflow_id=workflow_id)
+            try:  # its words are read into memory after a quiet while, as any said in Talk
+                await workflows.enqueue_talk_stretch(user_id, message_id, self._timezone)
+            except Exception as exc:  # the next Talk, or a later message's wait, reads it
+                log.error("a talk stretch's wait was not queued: %s", type(exc).__name__)
         except tasks.TooManyTasksError:
             return False
         except Exception:

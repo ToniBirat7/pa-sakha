@@ -248,12 +248,40 @@ def phonetic_fold(text: str) -> str:
     return " ".join(k for t in normalize(text).split() if (k := phonetic_key(t)))
 
 
+# The Bikram Sambat months, as Nepali writes them in either script: each meets the first name
+# of its row ("जेठ १५" and "Jestha 15th" are the same day). "push" is left out of Poush: it is
+# an English word first.
+_MONTHS = (
+    ("baisakh", "baishakh", "vaishakh", "बैशाख", "वैशाख", "बैसाख"),
+    ("jestha", "jeth", "jeshtha", "जेठ", "जेष्ठ", "ज्येष्ठ"),
+    ("asar", "asadh", "ashadh", "ashar", "असार", "आषाढ"),
+    ("shrawan", "saun", "sawan", "shravan", "साउन", "श्रावण"),
+    ("bhadra", "bhadau", "bhado", "भदौ", "भाद्र"),
+    ("asoj", "ashwin", "aswin", "असोज", "आश्विन"),
+    ("kartik", "kattik", "कात्तिक", "कार्तिक"),
+    ("mangsir", "mangshir", "marga", "मंसिर", "मङ्सिर", "मार्ग"),
+    ("poush", "paush", "पुस", "पौष"),
+    ("magh", "माघ"),
+    ("falgun", "phagun", "fagun", "phalgun", "फागुन", "फाल्गुन"),
+    ("chaitra", "chait", "चैत", "चैत्र"),
+)
+_ORDINAL = re.compile(r"([0-9]+)(?:st|nd|rd|th)")
+
+
 def stem(token: str) -> str:
+    """Light stemming (`_stem`), and a Bikram Sambat month as one name whatever its spelling."""
+    stemmed = _stem(token)
+    return _MONTH.get(stemmed, stemmed)
+
+
+def _stem(token: str) -> str:
     """Light stemming: English so "lives", "lived" and "living" meet "live", Devanagari by
     taking off joined markers; romanised Nepali words ending in pronounced '-e' ("baje") stay
-    whole; anything else passes."""
+    whole; an ordinal is its number ("15th"); anything else passes."""
     if _DEVANAGARI.match(token):
         return unjoined(token)
+    if ordinal := _ORDINAL.fullmatch(token):
+        return ordinal.group(1)
     if not token.isascii() or not token.isalpha():
         return token
     if token in _ROMANISED_E or token.endswith(("je", "he")):
@@ -265,6 +293,9 @@ def stem(token: str) -> str:
     if token in _ROMANISED_E or token.endswith(("je", "he")):
         return token
     return token.rstrip("e") if len(token) > 3 else token
+
+
+_MONTH = {_stem(name): row[0] for row in _MONTHS for name in row}
 
 
 def tokens(text: str) -> list[str]:

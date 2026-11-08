@@ -118,6 +118,9 @@ NAMES_A_PROVIDER = re.compile(
     rf"|(?:\b{_PROVIDERS}\s+(?:hoina|haina|होइन|होइनँ)\b)"
     r"|(?:\b(?:a|an)\s+(?:large\s+)?language\s+model\b)"
     r"|(?:म\s+(?:एक\s+)?(?:जेमिनी|जेमिनाई|च्याटजिपिटी|क्लाउड|गुगलको|ओपनएआईको|ठूलो भाषा मोडेल))"
+    # The same in Devanagari around a name in Latin letters: "म Gemini हुँ", "म Google को AI
+    # हुँ"; never "म Google मा खोज्छु" (I search on Google).
+    rf"|(?:म\s+(?:एक\s+)?(?i:{_PROVIDERS})\s+(?:को\s+)?(?:\S+\s+)?(?:हुँ|हो))"
     r"|(?:(?:गुगल|ओपनएआई|एन्थ्रोपिक|मेटा|जेमिनी|च्याटजिपिटी|क्लाउड)\s*(?:ले|द्वारा)\s+(?:बना|तालिम|ट्रेन|विकास|तयार))"
     r"|(?:\bma\s+(?:euta\s+)?(?:gemini|chatgpt|claude|google\s*ko|openai\s*ko)\b)"
     # Made by in Nepali, the maker first: "Malai Anthropic le banaeko ho", "Anthropic ले
@@ -1642,14 +1645,18 @@ async def _turn(
         reply = in_their_way(IDENTITY, text)
     elif (
         say is None  # a streamed reply was already shown and spoken as it was written
+        and not guard.session.tainted  # someone else's words in it are not put to a model
         and conversation_language(text, past) == "Devanagari"
         and devanagari_as(own_words(text)) != "hindi"
         and (devanagari_as(reply) == "hindi" or stray_letters(reply))
     ):
-        reply = await again_in_nepali(
+        again = await again_in_nepali(
             runtime, user_id, reply, intimate=intimate,
             provider_data=bool(PROVIDER_TOOLS.intersection(ran)),
         )  # fmt: skip
+        # Written by a model again, so checked again as the first was.
+        again, _ = one_question(unshown(again), put_before)
+        reply = in_their_way(IDENTITY, text) if names_a_provider(again) else again
     approvals = list(dict.fromkeys(approvals))  # a repeated call returns the same card
     if approvals:
         wrote = language_of(own_words(text))

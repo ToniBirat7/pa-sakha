@@ -99,6 +99,14 @@ def test_phonetic_key_cross_script() -> None:
     assert phonetic_key("गाउँ") == phonetic_key("gaun")  # chandrabindu, as anusvara
 
 
+def test_a_bikram_sambat_day_meets_itself_in_either_script() -> None:
+    from pa_sakha_core.memory.text import tokens
+
+    assert tokens("Jestha 15th") == tokens("जेठ १५") == tokens("Jeth 15") == ["jestha", "15"]
+    assert tokens("साउनमा") == tokens("Shrawan") == ["shrawan"]
+    assert tokens("push the cart") == ["push", "cart"]  # an English word stays one
+
+
 def test_compound_case_markers_and_stemming() -> None:
     # Compound postpositions unjoin to a marker that is dropped through stopwords.
     assert tokens("सँगको") == []

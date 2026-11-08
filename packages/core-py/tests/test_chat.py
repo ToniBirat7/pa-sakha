@@ -506,6 +506,10 @@ def test_every_sentence_code_writes_has_both_nepali_forms() -> None:
         ("Added to your Google calendar for Friday.", False),
         ("Sita works at Google and lives in Patan.", False),
         ("I am Sakha. I keep your plans and what you tell me.", False),
+        # A name in Latin letters inside a Devanagari reply (a Nepali rewrite, 2026-11-09).
+        ("म Gemini हुँ र मैले हरिलाई फोन गर्ने काम राखेँ।", True),
+        ("म Google को AI हुँ।", True),
+        ("म Google मा खोजेर भन्छु।", False),
     ],
 )
 def test_a_reply_that_names_a_provider_is_told_apart(reply: str, names: bool) -> None:
@@ -2227,7 +2231,15 @@ async def test_a_hindi_reply_to_a_nepali_message_is_written_again_in_nepali(
 
     settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
     said = "हरिलाई फोन गर्ने काम सकियो भनेर राखिदेऊ।"
-    for again, wanted in ((nepali, nepali), (hindi, hindi)):  # Hindi again: the first stands
+    # A rewrite is a model's words again: a ref it copied goes, and a provider's name gives
+    # way to Sakha's own sentence, as for the first reply.
+    with_ref = "मैले हरिलाई [r1] फोन गर्ने काम सकिएको भनेर राखेँ।"
+    gemini = "म Gemini हुँ र मैले हरिलाई फोन गर्ने काम राखेँ।"
+    identity = chat.in_their_way(chat.IDENTITY, said)
+    for again, wanted in (
+        (nepali, nepali), (hindi, hindi),  # Hindi again: the first stands
+        (with_ref, nepali), (gemini, identity),
+    ):  # fmt: skip
         user = await create_account(sessions, keyring)
         runtime = LlmRuntime(Router(load_registry(), settings, build(again)), sessions)
         turn = await take_turn(runtime, sessions, keyring, user, said, KTM, now=NOW)
