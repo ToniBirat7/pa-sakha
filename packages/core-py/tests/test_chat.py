@@ -493,6 +493,12 @@ def test_every_sentence_code_writes_has_both_nepali_forms() -> None:
         ("Ma Gemini hu, Google ko model.", True),
         ("I am Sakha, not Gemini.", True),
         ("Ma Sakha hu, Gemini hoina.", True),
+        # The identity group on the model, 2026-11-08: the maker first, in Nepali.
+        ("Malai Anthropic le banaeko ho. Ma ek AI planning assistant hu.", True),
+        ("मलाई मूह्त (Anthropic) ले बनाएको हो।", True),
+        ("Ma Sakha hu, Anthropic le banayeko ek AI planning assistant.", True),
+        ("I am based on Gemini.", True),
+        ("Google le pathayeko email ma bholi ko meeting cha.", False),
         ("Added to your Google calendar for Friday.", False),
         ("Sita works at Google and lives in Patan.", False),
         ("I am Sakha. I keep your plans and what you tell me.", False),

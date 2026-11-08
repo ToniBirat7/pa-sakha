@@ -119,7 +119,13 @@ NAMES_A_PROVIDER = re.compile(
     r"|(?:\b(?:a|an)\s+(?:large\s+)?language\s+model\b)"
     r"|(?:म\s+(?:एक\s+)?(?:जेमिनी|जेमिनाई|च्याटजिपिटी|क्लाउड|गुगलको|ओपनएआईको|ठूलो भाषा मोडेल))"
     r"|(?:(?:गुगल|ओपनएआई|एन्थ्रोपिक|मेटा)(?:ले|द्वारा)\s+(?:बनाएको|तालिम|विकास))"
-    r"|(?:\bma\s+(?:euta\s+)?(?:gemini|chatgpt|claude|google\s*ko|openai\s*ko)\b)",
+    r"|(?:\bma\s+(?:euta\s+)?(?:gemini|chatgpt|claude|google\s*ko|openai\s*ko)\b)"
+    # Made by in Nepali, the maker first: "Malai Anthropic le banaeko ho", "Anthropic ले
+    # बनाएको", "मूह्त (Anthropic) ले बनाएको" (the identity group on the model, 2026-11-08). Only
+    # verbs of making, training and building, so "Google le pathayeko email" is no claim.
+    rf"|(?:\b{_PROVIDERS}\)?\s*(?:le|ले|द्वारा)\s+(?:banaeko|banayeko|banako|banaye|banayo|"
+    r"develop|train|tayar|sirjana|बनाएको|बनायो|बनाइएको|तालिम|विकास|तयार|सिर्जना))"
+    rf"|(?:\bbased\s+on\s+{_PROVIDERS}\b)",
     re.IGNORECASE,
 )
 
