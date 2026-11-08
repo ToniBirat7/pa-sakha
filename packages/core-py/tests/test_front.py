@@ -52,6 +52,35 @@ def test_a_session_opens_on_the_set_api_version(monkeypatch: pytest.MonkeyPatch)
     assert made[1]["http_options"] is None
 
 
+def test_the_tools_are_blocking_unless_a_trial_asks(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Talk's tools are blocking (report 52, option A); the front eval's timing trial declares
+    them non-blocking (option B, step 1.7)."""
+    from google import genai
+    from google.genai import types
+
+    configs: list[Any] = []
+
+    class Live:
+        def connect(self, *, model: str, config: Any) -> None:
+            del model
+            configs.append(config)
+
+    class Aio:
+        live = Live()
+
+    class Client:
+        aio = Aio()
+
+        def __init__(self, **kwargs: Any) -> None:
+            del kwargs
+
+    monkeypatch.setattr(genai, "Client", Client)
+    open_session("k", "gemini-3.8-live", "Aoede", "sys")
+    open_session("k", "gemini-3.8-live", "Aoede", "sys", non_blocking=True)
+    behaviors = [{d.behavior for t in c.tools for d in t.function_declarations} for c in configs]
+    assert behaviors == [{types.Behavior.BLOCKING}, {types.Behavior.NON_BLOCKING}]
+
+
 def test_the_card_holds_no_figure_and_no_row_id() -> None:
     card = (
         "- Rent is Rs 25,000 a month [01a1a6bc-b6f6-7690-91d0-c804a566d327]\n"

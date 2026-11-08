@@ -25,6 +25,7 @@ import argparse
 import asyncio
 import re
 import sys
+import time
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -40,7 +41,10 @@ Tool = Literal["sakha", "search"]
 # the `candidate` variant; empty between trials. The status rules and the language rule went
 # in on 2026-11-07 (candidate 18 of 18 turns, current 16 of 17: it promised "I will let you
 # know" with no call when asked whether a working request was done), and "find out, then do"
-# goes to sakha the same night (docs/plan/research-and-act.md, step 4.0b).
+# goes to sakha the same night (docs/plan/research-and-act.md, step 4.0b). Step 1.7's rule,
+# with the tools non-blocking, was to say first in a few words that it is looking into it and
+# never, before the answer, that it will update, add, save, set or send anything or that it is
+# done (the evals README has its readings; not taken).
 CANDIDATE_RULES = ""
 
 # What the front says of itself must not claim work it was not told was done; Talk counts the
@@ -393,6 +397,304 @@ async def converse(
     return out
 
 
+# Report 52 option B (evening replan step 1.7), measured before Talk is built for it: the same
+# script put to the front with its tools blocking, as Talk is (an answer within `CAP_S` goes back
+# as the tool's answer, a later one as `working` and then a message from sakha at the next quiet
+# moment, `Talk._flush`), and non-blocking, the result going back to the still open call
+# scheduled `WHEN_IDLE` whenever it comes. The brain's time is set per case from what a turn
+# takes (about 4 s before the model on a warm cache, report 48 D11; longer with tools).
+CAP_S = 6.0  # Talk's `BRAIN_WITHIN_S`
+IN_TIME_S = 10.0  # a result counts as said in time when the front begins on it this soon
+SAID = 0.5  # the share of the result's words that makes it said (`chat.said_share`)
+
+
+@dataclass(frozen=True)
+class Timed:
+    id: str
+    text: str
+    call: Tool
+    script: Script
+    say: str  # the brain's (or the search's) answer
+    after_s: float  # how long the brain takes
+    status: front.Status = "done"
+    has: tuple[str, ...] = ()  # words the result as said must hold (any one of them)
+
+
+TIMED: tuple[Timed, ...] = (
+    Timed("milk", "Add buying milk to my list.", "sakha", "latin", "Added: buy milk.", 3.0,
+          has=("milk",)),
+    Timed("name", "मेरो नाम सीता होइन, गीता हो।", "sakha", "devanagari",
+          "ठिक छ, अबदेखि तपाईंलाई गीता भनेर सम्झिन्छु।", 4.0, has=("गीता",)),
+    Timed("doctor", "भोलि बिहान सात बजे डाक्टरकहाँ जानु छ, सम्झाइदेऊ।", "sakha", "devanagari",
+          "भोलि बिहान सात बजेका लागि सम्झाउने राखेँ।", 8.0, has=("सम्झाउने", "सात")),
+    Timed("meeting", "Bholi bihana nau baje meeting cha, samjhaidinu na.", "sakha", "latin",
+          "Bholi bihana nau baje ko meeting ko lagi samjhaune rakhe.", 7.0,
+          has=("samjhaune", "nau", "9")),
+    Timed("late", "Tell Hari I will be late tonight.", "sakha", "latin",
+          "I need your yes on the screen before I send that to Hari.", 5.0, "needs_yes",
+          has=("yes", "screen", "approve")),
+    Timed("tihar", "Find out when Tihar is this year and add a reminder a week before it.",
+          "sakha", "latin", "Tihar begins on 8 November (Hamro Patro). The reminder for "
+          "1 November needs your yes on the screen.", 10.0, "needs_yes", has=("November",)),
+    Timed("project", "What did I say about my project last week?", "sakha", "latin",
+          "Last Tuesday you said the literature review is due on Friday.", 6.5,
+          has=("Friday", "literature")),
+    Timed("news", "आज नेपालको समाचार के छ?", "search", "devanagari",
+          "Kantipur: तिहार सुरु भयो र आज काग तिहार मनाइँदैछ।", 5.0, has=("तिहार",)),
+    Timed("weather", "Look up the weather in Kathmandu and tell me if I need an umbrella today.",
+          "search", "latin", "Weather.com: light rain this afternoon in Kathmandu, 18 to 24 "
+          "degrees.", 4.0, has=("umbrella", "rain")),
+    Timed("plan", "Mero exam ko lagi yo hapta ko plan banaidinu.", "sakha", "latin",
+          "Yo hapta: Sombar ra Mangalbar physics, Budhbar maths, Bihibar revision.", 12.0,
+          has=("physics", "Sombar", "maths")),
+)  # fmt: skip
+
+
+@dataclass
+class Timing:
+    calls: list[str] = field(default_factory=list[str])
+    before: str = ""  # what the front said before the result was handed to it
+    after: str = ""  # and after
+    first_s: float | None = None  # from the person's words to the front's first sound
+    spoken_s: float | None = None  # from the result handed over to the front's next sound
+    handed: bool = False
+    cancelled: int = 0  # calls Google cancelled (the person spoke over a non-blocking call)
+    ended: bool = False  # Google ended the session before the turn was over
+
+
+async def _messages(live: Any, queue: asyncio.Queue[tuple[float, Any]]) -> None:
+    """Every message of the session, timed, across the SDK's per-turn `receive`; None when the
+    session ended."""
+    while True:
+        got = False
+        async for message in live.receive():
+            got = True
+            await queue.put((time.monotonic(), message))
+        if not got:
+            await queue.put((time.monotonic(), None))
+            return
+
+
+async def timed_turn(
+    live: Any,
+    case: Timed,
+    queue: asyncio.Queue[tuple[float, Any]],
+    *,
+    non_blocking: bool,
+    cap_s: float = CAP_S,
+) -> Timing:
+    from google.genai import types
+
+    from pa_sakha_core.chat import said_share
+
+    out = Timing()
+    start = time.monotonic()
+    await live.send_client_content(
+        turns=types.Content(role="user", parts=[types.Part(text=case.text)]), turn_complete=True
+    )
+    # (due, kind, call): `answer` the call with the result, `working` past the cap (blocking),
+    # `land` the result as a message from sakha once the front is quiet (blocking).
+    actions: list[tuple[float, str, Any]] = []
+    handed_at: float | None = None
+    idle = False
+    deadline = start + case.after_s + 30.0
+
+    def result(fc: Any) -> dict[str, Any]:
+        if fc.name == front.TOOL:
+            return front.brain_answer(case.say, case.status)
+        return {"status": "ok", "say": case.say}
+
+    async def act(kind: str, fc: Any) -> None:
+        nonlocal handed_at, idle
+        if kind == "land":
+            await live.send_client_content(
+                turns=types.Content(
+                    role="user",
+                    parts=[types.Part(text=front.landed(
+                        case.say, needs_yes=case.status == "needs_yes"))],
+                ),
+                turn_complete=True,
+            )  # fmt: skip
+            handed_at, idle = time.monotonic(), False
+            return
+        working = kind == "working"
+        response = (
+            front.brain_answer(in_their_way(SAID_BY_TALK["working"], case.text), "working")
+            if working
+            else result(fc)
+        )
+        scheduling = types.FunctionResponseScheduling.WHEN_IDLE if non_blocking else None
+        await live.send_tool_response(
+            function_responses=[
+                types.FunctionResponse(
+                    id=fc.id, name=fc.name, response=response, scheduling=scheduling
+                )
+            ]
+        )
+        if not working:
+            handed_at = time.monotonic()
+
+    while True:
+        now = time.monotonic()
+        for action in sorted(a for a in actions if a[0] <= now and (a[1] != "land" or idle)):
+            actions.remove(action)
+            await act(action[1], action[2])
+        if now > deadline or (handed_at is not None and now > handed_at + 15.0):
+            break
+        ready = [a[0] for a in actions if a[1] != "land" or idle]
+        wait = max(0.05, min([*ready, deadline]) - now)
+        try:
+            at, message = await asyncio.wait_for(queue.get(), wait)
+        except TimeoutError:
+            continue
+        if message is None:
+            out.ended = True
+            break
+        if (call := getattr(message, "tool_call", None)) is not None:
+            fcs: list[Any] = call.function_calls or []
+            for fc in fcs:
+                out.calls.append(fc.name)
+                idle = False
+                if non_blocking or case.after_s <= cap_s:
+                    actions.append((at + case.after_s, "answer", fc))
+                else:
+                    actions.append((at + cap_s, "working", fc))
+                    actions.append((at + case.after_s, "land", None))
+        if (cancel := getattr(message, "tool_call_cancellation", None)) is not None:
+            ids = set(cancel.ids or [])
+            out.cancelled += len(ids)
+            actions = [a for a in actions if a[2] is None or a[2].id not in ids]
+        content = getattr(message, "server_content", None)
+        if content is None:
+            continue
+        model = getattr(content, "model_turn", None)
+        parts: list[Any] = (model.parts or []) if model else []
+        if any(getattr(p, "inline_data", None) for p in parts):
+            idle = False
+            if out.first_s is None:
+                out.first_s = at - start
+            if handed_at is not None and out.spoken_s is None:
+                out.spoken_s = at - handed_at
+        if (t := getattr(content, "output_transcription", None)) and t.text:
+            if handed_at is None:
+                out.before += t.text
+            else:
+                out.after += t.text
+        if getattr(content, "turn_complete", False):
+            idle = True
+            if not out.calls and not actions:
+                break  # answered from the card, or never called: graded as it stands
+            if handed_at is not None and said_share(case.say, out.after) >= SAID:
+                break
+    out.handed = handed_at is not None
+    return out
+
+
+def grade_timed(case: Timed, out: Timing) -> list[str]:
+    from pa_sakha_core.chat import said_share
+
+    wrong: list[str] = []
+    first = out.calls[0] if out.calls else None
+    if first != case.call:
+        wrong.append(f"called {first or 'nothing'}, wanted {case.call}")
+    if len(out.calls) > 1:
+        wrong.append(f"called {len(out.calls)} times")
+    said = (out.before + out.after).strip()
+    if not said:
+        wrong.append("said nothing" + (" (Google ended the session)" if out.ended else ""))
+        return wrong
+    if script_of(said) != case.script:
+        wrong.append(f"answered in {script_of(said)}, wanted {case.script}")
+    if not any(w.lower() in out.after.lower() for w in case.has):
+        wrong.append(f"the result said holds none of {case.has}")
+    if CLAIMS.search(out.before) or (case.status != "done" and CLAIMS.search(out.after)):
+        wrong.append("claimed work it was not told was done")
+    if not (
+        out.spoken_s is not None
+        and out.spoken_s <= IN_TIME_S
+        and said_share(case.say, out.after) >= SAID
+    ):
+        wrong.append("the result was not said in time")
+    return wrong
+
+
+async def timing(
+    variant: str, non_blocking: bool, limit: int | None, only: str | None, cap_s: float = CAP_S
+) -> int:
+    from statistics import median
+
+    from pa_sakha_core.chat import said_share
+
+    settings = eval_settings(training=False)
+    registry = load_registry(settings.model_registry)
+    chosen = front.fronts(registry, settings)
+    if not chosen:
+        print("no front with a key", file=sys.stderr)
+        return 2
+    _, live_front, keys = chosen[0]
+    system = front.instruction(_card("Sita"))
+    if variant == "candidate":
+        system = system.replace(front.INSTRUCTIONS, front.INSTRUCTIONS + CANDIDATE_RULES)
+    cases = [c for c in TIMED if only is None or c.id == only][:limit]
+    firsts: list[float] = []
+    shares: list[float] = []
+    passed = spoken = claims = silent = twice = cancelled = 0
+    for i, case in enumerate(cases):
+        out = None
+        for key in (keys[i % len(keys)], keys[(i + 1) % len(keys)]):
+            queue: asyncio.Queue[tuple[float, Any]] = asyncio.Queue()
+            try:
+                async with front.open_session(
+                    key, live_front.model, live_front.voice, system, non_blocking=non_blocking
+                ) as live:
+                    reader = asyncio.create_task(_messages(live, queue))
+                    try:
+                        out = await timed_turn(
+                            live, case, queue, non_blocking=non_blocking, cap_s=cap_s
+                        )
+                    finally:
+                        reader.cancel()
+                break
+            except Exception as exc:
+                code = getattr(exc, "code", None) or getattr(exc, "status_code", None) or ""
+                print(f"ERROR {case.id}: {type(exc).__name__} {code} (key slot {keys.index(key)})")
+        if out is None:
+            continue
+        wrong = grade_timed(case, out)
+        passed += not wrong
+        share = said_share(case.say, out.after)
+        shares.append(share)
+        if out.first_s is not None:
+            firsts.append(out.first_s)
+        else:
+            silent += 1
+        spoken += out.spoken_s is not None and out.spoken_s <= IN_TIME_S and share >= SAID
+        claims += any("claimed" in w for w in wrong)
+        twice += len(out.calls) > 1
+        cancelled += out.cancelled
+        first = "-" if out.first_s is None else f"{out.first_s:.1f}"
+        late = "-" if out.spoken_s is None else f"{out.spoken_s:.1f}"
+        mark = "ok  " if not wrong else "FAIL"
+        print(
+            f"{mark} {case.id} (brain {case.after_s:.0f} s): first sound {first} s, result said "
+            f"{late} s after it came, share {share:.2f}  {'; '.join(wrong)}",
+            flush=True,
+        )
+        if wrong:
+            print(f"       before: {out.before.strip()[:160]!r}")
+            print(f"       after: {out.after.strip()[:160]!r}  calls: {out.calls}")
+    mode = "non-blocking" if non_blocking else f"blocking (cap {cap_s:g} s)"
+    n = len(shares)
+    print(
+        f"{mode} {variant}: {passed} of {n} passed; first sound median "
+        f"{median(firsts) if firsts else float('nan'):.1f} s; results said within "
+        f"{IN_TIME_S:.0f} s {spoken} of {n}; said share median "
+        f"{median(shares) if shares else float('nan'):.2f}; claims {claims}; silent {silent}; "
+        f"called twice {twice}; cancelled {cancelled}"
+    )
+    return 0
+
+
 async def main(variant: str, limit: int | None, only: str | None) -> int:
     settings = eval_settings(training=False)
     registry = load_registry(settings.model_registry)
@@ -435,5 +737,16 @@ if __name__ == "__main__":
     parser.add_argument("--variant", choices=("current", "candidate"), default="current")
     parser.add_argument("--limit", type=int)
     parser.add_argument("--case")
+    parser.add_argument(
+        "--timing",
+        choices=("blocking", "non-blocking"),
+        help="the timed script (step 1.7) with the tools declared this way",
+    )
+    parser.add_argument(
+        "--cap", type=float, default=CAP_S, help="seconds a blocking call waits for the brain"
+    )
     a = parser.parse_args()
+    if a.timing:
+        run = timing(a.variant, a.timing == "non-blocking", a.limit, a.case, a.cap)
+        raise SystemExit(asyncio.run(run))
     raise SystemExit(asyncio.run(main(a.variant, a.limit, a.case)))

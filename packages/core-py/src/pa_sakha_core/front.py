@@ -265,17 +265,21 @@ def open_session(
     handle: str | None = None,
     *,
     api_version: str | None = None,
+    non_blocking: bool = False,
 ) -> Any:
     """A Live session to Gemini as an async context manager, its SDK imported only here, when
     the first is opened (CLAUDE.md). With `handle` the session Google ended is taken up again
     where it was (the same key's), so the conversation carries over a reconnect. `api_version`
     is the Gemini API version the socket opens on (`settings.gemini_live_api_version`); None
-    is the SDK's own."""
+    is the SDK's own. `non_blocking` declares both tools `NON_BLOCKING`, so the front goes on
+    talking while the brain works and says its answer when it comes (report 52, option B, under
+    trial on the front eval's `--timing`); Talk keeps them blocking."""
     from google import genai
     from google.genai import types
 
     options = types.HttpOptions(api_version=api_version) if api_version else None
     client = genai.Client(api_key=key, http_options=options)
+    behavior = types.Behavior.NON_BLOCKING if non_blocking else types.Behavior.BLOCKING
     tool = types.Tool(
         function_declarations=[
             types.FunctionDeclaration(
@@ -289,7 +293,7 @@ def open_session(
                     properties={"said": types.Schema(type=types.Type.STRING)},
                     required=["said"],
                 ),
-                behavior=types.Behavior.BLOCKING,
+                behavior=behavior,
             ),
             types.FunctionDeclaration(
                 name=SEARCH,
@@ -302,7 +306,7 @@ def open_session(
                     properties={"query": types.Schema(type=types.Type.STRING)},
                     required=["query"],
                 ),
-                behavior=types.Behavior.BLOCKING,
+                behavior=behavior,
             ),
         ]
     )
