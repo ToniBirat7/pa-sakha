@@ -1441,8 +1441,11 @@ describe('Memory', () => {
     const searchFor = async (words: string) => {
       fireEvent.press(await screen.findByRole('button', { name: 'Open menu' }))
       const box = await screen.findByLabelText('Search knowledge')
+      // The search's answer lands inside act, as a person sees it once it is back.
       fireEvent.changeText(box, words)
-      fireEvent(box, 'submitEditing')
+      await act(async () => {
+        fireEvent(box, 'submitEditing')
+      })
     }
 
     await searchFor('knee')
