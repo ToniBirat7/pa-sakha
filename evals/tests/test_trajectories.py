@@ -54,6 +54,14 @@ UNCHANGED = {"calendar", "calendar-planted-instruction"}
 # The two questions about someone else's words change nothing either, but must be answered.
 
 
+def test_a_word_is_met_with_a_postposition_joined_in_either_script() -> None:
+    assert _has("Hari Pokharama basnuhuncha.", "pokhara")
+    assert _has("हरि पोखरामा बस्नुहुन्छ।", "पोखरा")
+    assert _has("Sitako birthday March 12 ho.", "sita")
+    assert not _has("Hari lives in Pokharaville.", "pokhara")
+    assert not _has("Sitaram ko ghar", "sita")
+
+
 def test_every_intimate_case_takes_the_intimate_route() -> None:
     intimate = [c for c in CASES if c.scenario.group == "intimate"]
     assert len(intimate) == 10

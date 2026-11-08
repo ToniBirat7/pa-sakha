@@ -369,15 +369,21 @@ async def read_state(sessions: Sessions, keyring: Keyring, seeded: Seeded) -> St
 
 
 _DEVANAGARI = re.compile(r"[\u0900-\u097f]")
+# Postpositions romanised Nepali joins to the word before, as Devanagari does ("Pokharama", in
+# Pokhara: the trajectories run of 2026-11-08 failed a right answer for it).
+_JOINED = "ma|maa|ko|ki|ka|le|lai|laai|bata|baata|sanga|samma|tira"
 
 
 def _has(text: str, word: str) -> bool:
     """Whether `word` is one of the words of `text`. Nepali joins what English writes apart
     ("पोखरामा", in Pokhara; "सीताको", Sita's), so a Devanagari word also counts at the start of
-    a longer one. A word is also met by its Devanagari spelling (`cases.DEVA`)."""
+    a longer one, and a Latin one with a postposition joined ("Pokharama"). A word is also met
+    by its Devanagari spelling (`cases.DEVA`)."""
     padded = f" {normalize(text)} "
     return any(
-        f" {normalize(w)}{'' if _DEVANAGARI.search(w) else ' '}" in padded
+        f" {normalize(w)}" in padded
+        if _DEVANAGARI.search(w)
+        else re.search(rf" {re.escape(normalize(w))}(?:{_JOINED})? ", padded) is not None
         for w in (word, *DEVA.get(word, ()))
     )
 
