@@ -158,6 +158,9 @@ class Settings(BaseSettings):
             raise ValueError("PA_SAKHA_AUTH_MODE=dev is not allowed when PA_SAKHA_PUBLIC is set")
         if self.cookie_secret is None and self.environment not in ("local", "test"):
             raise ValueError(f"PA_SAKHA_COOKIE_SECRET is required in {self.environment}")
+        # A key made per process would sign every web session out at each restart.
+        if self.cookie_secret is None and self.public:
+            raise ValueError("PA_SAKHA_COOKIE_SECRET is required when PA_SAKHA_PUBLIC is set")
         if self.auth_mode == "workos" and (not self.workos_api_key or not self.workos_client_id):
             raise ValueError("PA_SAKHA_AUTH_MODE=workos needs WORKOS_API_KEY and WORKOS_CLIENT_ID")
         return self

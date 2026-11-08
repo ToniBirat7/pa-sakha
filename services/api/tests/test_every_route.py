@@ -331,6 +331,13 @@ async def test_every_route_refuses_another_persons_ids_and_oversized_bodies(
     if resp_stream.status_code != 413:
         faults.append(f"POST /v1/dumps streaming body gave {resp_stream.status_code}, expected 413")
 
+    # 5. A voice route that takes JSON has the JSON limit, not the recording's
+    for json_route in ("/v1/voice/speech", "/v1/voice/timings"):
+        two_mb = {**bob_headers, "content-length": str(2 * 1024 * 1024)}
+        resp_json = await api.client.post(json_route, headers=two_mb)
+        if resp_json.status_code != 413:
+            faults.append(f"POST {json_route} 2 MB body gave {resp_json.status_code}, expected 413")
+
     # Also test body-carried IDs (inbox/later, questions/answers)
     for kind, card_id in (
         ("question", alice_ids["question_id"]),

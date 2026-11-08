@@ -103,6 +103,11 @@ class SignIn(Base):
     refresh_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     signed_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The refresh token the last rotation spent, the salt its pair was derived under, and
+    # when that pair was first used (migration 0075).
+    previous_refresh_hash: Mapped[str | None] = mapped_column(Text, unique=True)
+    rotation_salt: Mapped[str | None] = mapped_column(Text)
+    rotation_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class IdentityDeletionOwed(Base):

@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
-from pa_sakha_api.deps import Principal, Said, socket_principal
+from pa_sakha_api.deps import Principal, Said, socket_principal, socket_still_allowed
 from pa_sakha_api.routes.chat import run_turn
 from pa_sakha_api.turns import Ended, TooManyTurnsError, Turns
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
@@ -276,6 +276,14 @@ class Talk:
         utterance = self._utterance
         if utterance is None:
             await self._refuse(422, "no utterance was started")
+            return
+        code = await socket_still_allowed(self._socket.app.state, self._principal)
+        if code is not None:
+            # Signed out, revoked or restricted since the socket opened: nothing is heard.
+            self._utterance = None
+            utterance.drop()
+            with suppress(WebSocketDisconnect, RuntimeError):
+                await self._socket.close(code=code)
             return
         missing = [n for n in range(end.frames) if n not in utterance.frames]
         if missing:

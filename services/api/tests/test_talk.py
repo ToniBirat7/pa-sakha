@@ -26,7 +26,7 @@ from pydantic_ai import Agent
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed
@@ -42,7 +42,7 @@ from pa_sakha_core.chat import IN_NEPALI, LOOKED_UP, SAID_BY_TALK, keep_exchange
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Event, Extraction, ModelCall
+from pa_sakha_core.db.models import Event, Extraction, ModelCall, User
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import TALK
 from pa_sakha_core.front import TOOL, card, landed
@@ -861,3 +861,31 @@ async def test_a_tap_after_a_turn_ended_does_not_silence_the_next_reply(api: Api
         assert kept["reply"] == "Yes, I can hear you."
         await socket.close()
         await ended_talks(api.app)
+
+
+async def test_talk_ends_when_its_person_is_restricted_after_it_opened(
+    api: Api, sessions: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A minor signal set while Talk is open: the next turn is not taken, and the front the
+    person talks to alone is closed at the next check (ADR 0011)."""
+    assert api.app is not None
+    monkeypatch.setattr(talk, "STILL_ALLOWED_EVERY_S", 0.2)
+    headers = await api.adult("user_talk_restricted")
+    identity = await find_identity(sessions, PROVIDER, "user_talk_restricted")
+    assert identity is not None
+    sessions_opened = fronted(api.app)
+    async with serving(api.app) as port:
+        socket = await opened(port, headers)
+        live = sessions_opened[0]
+        async with user_session(sessions, identity) as db:
+            await db.execute(
+                update(User).where(User.id == identity).values(restricted_at=func.now())
+            )
+        live.says.put_nowait(heard("What should I do first?"))
+        live.says.put_nowait(calls("what first"))
+        kinds: list[str] = []
+        with contextlib.suppress(ConnectionClosed):
+            while True:
+                kinds.append((await got(socket))["type"])
+        assert socket.close_code == 4403
+    assert "thinking" not in kinds  # the brain took no turn

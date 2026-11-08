@@ -17,6 +17,10 @@ MAX_DOCUMENT_BYTES = MAX_DOCUMENT_FILE_BYTES + 1024 * 1024  # 11 MB
 MAX_JSON_BYTES = 1024 * 1024  # 1 MB
 
 
+# The routes whose body is a file (a document or a recording).
+UPLOADS = frozenset({"/v1/documents", "/v1/voice", "/v1/voice/words"})
+
+
 class BodyTooLargeError(HTTPException):
     """Raised when streaming chunks exceed the allowed limit."""
 
@@ -48,9 +52,9 @@ class LimitRequestBodySize:
             return
 
         path = scope.get("path", "")
-        # A recording is checked again by its route (2 MB).
-        uploads = ("/v1/documents", "/v1/voice")
-        limit = self.documents_max_bytes if path.startswith(uploads) else self.max_bytes
+        # A recording is checked again by its route (2 MB). Only the routes that take a file
+        # get the larger limit: the voice routes that take JSON parse it in memory.
+        limit = self.documents_max_bytes if path in UPLOADS else self.max_bytes
 
         headers = Headers(raw=scope.get("headers", []))
         content_length = headers.get("content-length")

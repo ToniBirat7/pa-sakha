@@ -1,5 +1,6 @@
 """Sign-in by invitation (ADR 0039): the page, the grant, the exchange, and their refusals."""
 
+import asyncio
 from collections.abc import AsyncIterator
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -7,11 +8,14 @@ from urllib.parse import parse_qs, urlsplit
 import httpx2
 import pytest
 from api_harness import CONSENT, VERIFIER, Api
+from cryptography.fernet import Fernet
+from fastapi import Response
 from pydantic import ValidationError
 from sqlalchemy import func, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_api.app import create_app
+from pa_sakha_api.web_session import CookieSealer
 from pa_sakha_core import beta
 from pa_sakha_core.db import sign_ins
 from pa_sakha_core.db.keyring import Keyring
@@ -24,6 +28,7 @@ Sessions = async_sessionmaker[AsyncSession]
 PUBLIC_URL = "https://sakha.example"
 MOBILE = "app.pasakha:/oauth/callback"
 STATE = "s" * 32
+SEAL = Fernet.generate_key().decode()  # a public API needs a lasting cookie key
 
 
 @pytest.fixture
@@ -36,6 +41,7 @@ async def invited(
         auth_mode="invite",
         public=True,
         public_url=PUBLIC_URL,
+        cookie_secret=SEAL,
     )
     app = create_app(
         settings, sessions=sessions, keyring=keyring, run_workflows=False,
@@ -44,7 +50,7 @@ async def invited(
     transport = httpx2.ASGITransport(app=app)
     async with (
         app.router.lifespan_context(app),
-        httpx2.AsyncClient(transport=transport, base_url="http://test") as client,
+        httpx2.AsyncClient(transport=transport, base_url="https://test") as client,
     ):
         yield client
 
@@ -140,7 +146,7 @@ async def test_a_code_typed_loosely_still_works(
 async def test_refresh_rotates_and_the_old_tokens_stop(
     invited: httpx2.AsyncClient, sessions: Sessions, keyring: Keyring
 ) -> None:
-    _, code = await beta.invite_new(sessions, keyring)
+    user_id, code = await beta.invite_new(sessions, keyring)
     first = await _sign_in(invited, code)
     renewed = await invited.post(
         "/v1/auth/native/refresh", json={"refresh_token": first["refresh_token"]}
@@ -149,10 +155,81 @@ async def test_refresh_rotates_and_the_old_tokens_stop(
     second = renewed.json()
     assert (await invited.get("/v1/me", headers=_bearer(second))).status_code == 200
     assert (await invited.get("/v1/me", headers=_bearer(first))).status_code == 401
+    # Sent again while the new pair is fresh in use, the spent token gets the same pair.
+    again = await invited.post(
+        "/v1/auth/native/refresh", json={"refresh_token": first["refresh_token"]}
+    )
+    assert again.status_code == 200
+    assert again.json()["refresh_token"] == second["refresh_token"]
+    assert again.json()["access_token"] == second["access_token"]
+    async with user_session(sessions, user_id) as session:
+        await session.execute(
+            update(SignIn)
+            .where(SignIn.user_id == user_id)
+            .values(rotation_seen_at=func.now() - text("interval '2 minutes'"))
+        )
     replay = await invited.post(
         "/v1/auth/native/refresh", json={"refresh_token": first["refresh_token"]}
     )
     assert replay.status_code == 401
+    assert (await invited.get("/v1/me", headers=_bearer(second))).status_code == 200
+
+
+async def test_a_lost_refresh_answer_is_given_again(
+    invited: httpx2.AsyncClient, sessions: Sessions, keyring: Keyring
+) -> None:
+    """A phone that never got the answer to its refresh sends the spent token hours later and
+    gets the pair it missed, with a fresh hour; once it refreshes with that pair, the spent
+    token is spent for good."""
+    user_id, code = await beta.invite_new(sessions, keyring)
+    first = await _sign_in(invited, code)
+    body = {"refresh_token": first["refresh_token"]}
+    lost = (await invited.post("/v1/auth/native/refresh", json=body)).json()
+    async with user_session(sessions, user_id) as session:
+        await session.execute(
+            update(SignIn)
+            .where(SignIn.user_id == user_id)
+            .values(access_expires_at=func.now() - text("interval '3 hours'"))
+        )
+    again = await invited.post("/v1/auth/native/refresh", json=body)
+    assert again.status_code == 200
+    assert again.json()["refresh_token"] == lost["refresh_token"]
+    assert (await invited.get("/v1/me", headers=_bearer(again.json()))).status_code == 200
+    third = await invited.post(
+        "/v1/auth/native/refresh", json={"refresh_token": lost["refresh_token"]}
+    )
+    assert third.status_code == 200
+    assert (await invited.post("/v1/auth/native/refresh", json=body)).status_code == 401
+
+
+async def test_parallel_requests_after_the_hour_all_stay_signed_in(
+    invited: httpx2.AsyncClient, sessions: Sessions, keyring: Keyring
+) -> None:
+    """The web app's requests that find the hour's access token expired each refresh with the
+    cookie's token; every one answers, and with the same cookie."""
+    user_id, code = await beta.invite_new(sessions, keyring)
+    login = await invited.get("/v1/auth/web/login")
+    page = urlsplit(login.headers["location"])
+    form = {k: v[0] for k, v in parse_qs(page.query).items()} | {"code": code}
+    granted = await invited.post(page.path, data=form)
+    assert granted.status_code == 303, granted.text
+    done = await invited.get("/v1/auth/web/callback?" + urlsplit(granted.headers["location"]).query)
+    assert done.status_code == 302, done.text
+    cookie = invited.cookies.get("pa_sakha_session")
+    assert cookie
+    async with user_session(sessions, user_id) as session:
+        await session.execute(
+            update(SignIn)
+            .where(SignIn.user_id == user_id)
+            .values(access_expires_at=func.now() - text("interval '1 second'"))
+        )
+    invited.cookies.clear()
+    headers = {"cookie": f"pa_sakha_session={cookie}"}
+    answers = await asyncio.gather(*(invited.get("/v1/me", headers=headers) for _ in range(4)))
+    assert [a.status_code for a in answers] == [200] * 4
+    assert all(
+        "max-age=0" not in c.lower() for a in answers for c in a.headers.get_list("set-cookie")
+    )
 
 
 async def test_signing_out_and_revoking_end_a_device(
@@ -210,6 +287,18 @@ async def test_the_page_answers_only_in_invite_mode_and_for_our_apps(
     ).status_code == 400
     too_big = await invited.post("/v1/auth/invite", content=b"code=" + b"A" * 4096)
     assert too_big.status_code == 413
+
+
+def test_a_public_api_needs_a_lasting_cookie_key_and_sends_it_only_over_https() -> None:
+    with pytest.raises(ValidationError, match="PA_SAKHA_PUBLIC"):
+        Settings(_env_file=None, environment="local", auth_mode="invite", public=True)  # pyright: ignore[reportCallIssue]
+    settings = Settings(
+        _env_file=None,  # pyright: ignore[reportCallIssue]
+        environment="local", auth_mode="invite", public=True, cookie_secret=SEAL,
+    )  # fmt: skip
+    response = Response()
+    CookieSealer(settings).set(response, "pa_sakha_session", {"access": "a"}, 60)
+    assert "secure" in response.headers["set-cookie"].lower()
 
 
 def test_dev_sign_in_is_refused_when_public() -> None:

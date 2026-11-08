@@ -11,6 +11,7 @@ from sqlalchemy.exc import DBAPIError, ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from pa_sakha_core.agent.guard import CallContent
+from pa_sakha_core.chat import MessageContent
 from pa_sakha_core.crypto import (
     DecryptionError,
     LocalKeyWrapper,
@@ -22,7 +23,7 @@ from pa_sakha_core.crypto import (
 from pa_sakha_core.db.accounts import create_account, delete_account
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import AuditEntry, Item, UserKey
+from pa_sakha_core.db.models import AuditEntry, Item, Message, UserKey
 from pa_sakha_core.db.reseal import (
     ORDER,
     REBUILT,
@@ -66,7 +67,8 @@ def _fact(subject: str, predicate: str, value: str, event: UUID) -> Candidate:
 
 
 async def _person(sessions: Sessions, keyring: Keyring) -> UUID:
-    """An account with a capture, two facts about two people, a task and an audit row."""
+    """An account with a capture, two facts about two people, a task, an audit row and a
+    typed message (its `heard` column empty, as on most messages)."""
     user = await create_account(sessions, keyring)
     async with user_session(sessions, user) as db:
         event = await append_event(db, keyring, user, source="app", trust="user_direct", text=SAID)
@@ -89,21 +91,32 @@ async def _person(sessions: Sessions, keyring: Keyring) -> UUID:
                 content=await sealer.seal("audit_log", entry, call),
             )
         )  # fmt: skip
+        message = uuid7()
+        said = MessageContent(text="Call Ram tomorrow")
+        db.add(
+            Message(
+                id=message, user_id=user, role="user",
+                content=await sealer.seal("messages", message, said),
+            )
+        )  # fmt: skip
     return user
 
 
 async def _stored(owner: AsyncEngine, user: UUID) -> dict[tuple[str, UUID], bytes]:
-    """Every sealed blob of one person as it lies in the database, by table and row."""
+    """Every sealed blob of one person as it lies in the database, by table (with the
+    column when it is not `content`) and row."""
     found: dict[tuple[str, UUID], bytes] = {}
     async with owner.connect() as db:
         for place in SEALED:
             rows = await db.execute(
                 text(
-                    f"SELECT {place.row_id}, {place.column} FROM {place.table} WHERE user_id = :u"
+                    f"SELECT {place.row_id}, {place.column} FROM {place.table} "
+                    f"WHERE user_id = :u AND {place.column} IS NOT NULL"
                 ),
                 {"u": user},
             )
-            found.update({(place.table, row): blob for row, blob in rows})
+            name = place.table if place.column == "content" else f"{place.table}.{place.column}"
+            found.update({(name, row): blob for row, blob in rows})
     return found
 
 

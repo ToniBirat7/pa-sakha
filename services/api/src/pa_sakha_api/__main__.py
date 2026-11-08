@@ -1,8 +1,11 @@
 import argparse
+import copy
 import ipaddress
 import logging
+from typing import Any
 
 import uvicorn
+import uvicorn.config
 
 from pa_sakha_core.settings import Settings
 
@@ -39,6 +42,29 @@ def configure_logging() -> None:
         logging.getLogger(name).setLevel(logging.INFO)
 
 
+class NoQuery(logging.Filter):
+    """Drops the query string from the paths uvicorn writes: its access line and its
+    WebSocket lines carry `get_path_with_query_string`, and a query can hold a person's words
+    (`/v1/memory/search?q=...`) or a one-use ticket, while the journal holds metadata only."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                arg.split("?", 1)[0] if isinstance(arg, str) and arg.startswith("/") else arg
+                for arg in record.args
+            )
+        return True
+
+
+def log_config() -> dict[str, Any]:
+    """Uvicorn's own logging, with every handler behind `NoQuery`."""
+    config = copy.deepcopy(uvicorn.config.LOGGING_CONFIG)
+    config["filters"] = {"no_query": {"()": NoQuery}}
+    for handler in config["handlers"].values():
+        handler["filters"] = ["no_query"]
+    return config
+
+
 def main() -> None:
     configure_logging()
     parser = argparse.ArgumentParser(prog="python -m pa_sakha_api")
@@ -69,6 +95,7 @@ def main() -> None:
         # infra/tofu/alb.tf), or the balancer may send a request down a connection this side
         # has just closed and answer 502 (report 28 section 3.4).
         timeout_keep_alive=KEEP_ALIVE_S,
+        log_config=log_config(),
         proxy_headers=True,
         forwarded_allow_ips="*",  # behind the load balancer or the web proxy only
     )

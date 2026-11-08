@@ -31,7 +31,9 @@ class CookieSealer:
         secret = settings.cookie_secret
         key = secret.get_secret_value().encode() if secret else Fernet.generate_key()
         self._fernet = Fernet(key)
-        self._secure = settings.environment not in ("local", "test")
+        # Behind Funnel the browser comes through HTTPS from anywhere: the cookie never goes
+        # over plain HTTP, whatever the environment says.
+        self._secure = settings.environment not in ("local", "test") or settings.public
 
     def seal(self, data: dict[str, Any]) -> str:
         return self._fernet.encrypt(json.dumps(data).encode()).decode()

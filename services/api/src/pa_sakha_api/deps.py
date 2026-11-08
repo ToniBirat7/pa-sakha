@@ -1,12 +1,19 @@
 from dataclasses import dataclass
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import Depends, Header, HTTPException, Request, Response, WebSocket, status
 from pydantic import AfterValidator
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from pa_sakha_api.auth import PROVIDER, AuthProvider, Claims, GrantError, TokenError
+from pa_sakha_api.auth import (
+    PROVIDER,
+    AuthProvider,
+    Claims,
+    GrantError,
+    KeysUnreachableError,
+    TokenError,
+)
 from pa_sakha_api.tries import LinkTries
 from pa_sakha_api.web_session import (
     CSRF_HEADER,
@@ -16,6 +23,7 @@ from pa_sakha_api.web_session import (
     CookieSealer,
 )
 from pa_sakha_core.connectors.google import GoogleCalendar
+from pa_sakha_core.db import sign_ins
 from pa_sakha_core.db.accounts import passed_gate, signed_in_user
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.documents import BlobStore
@@ -157,6 +165,7 @@ async def adult_principal(principal: Annotated[Principal, Depends(current_princi
 # Close codes for a socket refused at its upgrade, as the HTTP routes' 401 and 403.
 SIGN_IN_AGAIN = 4401
 NOT_ALLOWED = 4403
+TRY_LATER = 1013  # the sign-in provider's keys could not be read: open the socket again
 
 
 async def socket_principal(socket: WebSocket) -> Principal | int:
@@ -185,12 +194,37 @@ async def socket_principal(socket: WebSocket) -> Principal | int:
             claims = await provider.verify(str(session["access"]))
     except TokenError:
         return SIGN_IN_AGAIN
+    except KeysUnreachableError:
+        return TRY_LATER
     user = await signed_in_user(state.sessions, PROVIDER, claims.subject)
     if user is None:
         return SIGN_IN_AGAIN
     if not passed_gate(user):
         return NOT_ALLOWED
     return Principal(user.id, claims.subject, claims.session_id, True)
+
+
+async def socket_still_allowed(state: Any, principal: Principal) -> int | None:
+    """None while the person on an open socket may still take turns there, else the code to
+    close it with. A socket is signed in once, at its opening, and may stay open for an hour:
+    a sign-out, a revoked device, a deleted account or a minor signal (`restricted_at`, which
+    a turn can set) refuses every request at once, and this brings the socket in line before
+    each turn it takes. The invite sign-in is looked up by its row, never its token, since a
+    web socket's cookie token may expire while the socket is open."""
+    user = await signed_in_user(state.sessions, PROVIDER, principal.subject)
+    if user is None or user.id != principal.user_id:
+        return SIGN_IN_AGAIN
+    if not passed_gate(user):
+        return NOT_ALLOWED
+    settings: Settings = state.settings
+    if settings.auth_mode == "invite":
+        try:
+            sign_in = UUID(principal.session_id)
+        except ValueError:
+            return SIGN_IN_AGAIN
+        if not await sign_ins.still_signed_in(state.sessions, principal.user_id, sign_in):
+            return SIGN_IN_AGAIN
+    return None
 
 
 PrincipalDep = Annotated[Principal, Depends(current_principal)]

@@ -18,7 +18,7 @@ from fastapi import FastAPI
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed
@@ -31,7 +31,7 @@ from pa_sakha_api.turns import Turns
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import ModelCall
+from pa_sakha_core.db.models import ModelCall, User
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
@@ -432,3 +432,30 @@ async def test_a_person_holds_three_sockets_at_most_and_a_turn_past_the_limit_sa
         for socket in [*held, again]:
             await socket.close()
     assert (await api.client.get("/v1/chat", headers=headers)).json() == []
+
+
+async def test_a_socket_is_closed_when_its_person_is_restricted_after_it_opened(
+    api: Api, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    """A minor signal (`restricted_at`) refuses every request at once; a socket opened before
+    it takes no more turns either, and nothing more is heard (ADR 0011)."""
+    assert api.app is not None
+    headers = await api.adult("user_live_restricted")
+    given = hears(api.app, "Bholi school jaanu chha")
+    identity = await find_identity(sessions, PROVIDER, "user_live_restricted")
+    assert identity is not None
+    said = str(uuid4())
+    async with serving(api.app) as url:
+        socket = await opened(url, headers)
+        async with user_session(sessions, identity) as db:
+            await db.execute(
+                update(User).where(User.id == identity).values(restricted_at=func.now())
+            )
+        await socket.send(json.dumps({"type": "start", "id": said}))
+        for n in range(3):
+            await socket.send(frame(n, SPOKEN[n]))
+        await socket.send(json.dumps({"type": "end", "frames": 3, "turn": True}))
+        with pytest.raises(ConnectionClosed) as closed:
+            await got(socket)
+        assert closed.value.rcvd is not None and closed.value.rcvd.code == 4403
+    assert given == []

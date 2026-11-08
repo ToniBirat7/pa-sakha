@@ -264,7 +264,10 @@ async def _opens(db: AsyncSession, keyring: Keyring, blobs: BlobStore, user_id: 
     _, key = await keyring.current(db, user_id)
     for place in SEALED:
         rows = await db.stream(
-            text(f"SELECT {place.row_id}, {place.column} FROM {place.table} WHERE user_id = :user"),
+            text(
+                f"SELECT {place.row_id}, {place.column} FROM {place.table} "
+                f"WHERE user_id = :user AND {place.column} IS NOT NULL"
+            ),
             {"user": user_id},
         )
         async for row_id, sealed in rows:

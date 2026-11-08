@@ -40,6 +40,13 @@ start() {
     --setenv=PA_SAKHA_AUTH_MODE=invite --setenv=PA_SAKHA_PUBLIC="$public" \
     --setenv=PA_SAKHA_PUBLIC_URL="${url:-http://127.0.0.1:8000}" \
     .venv/bin/python -m pa_sakha_api
+  for _ in $(seq 30); do healthy http://127.0.0.1:8000 && break; sleep 1; done
+  # Only the unit's own API is put on the tailnet or the internet: a process started by hand
+  # on :8000 (perhaps with dev sign-in, where whoever reaches it is the founder) is not.
+  if ! ours_on_8000; then
+    echo "port 8000 is not held by the $API unit: stop that process, then start again" >&2
+    return 1
+  fi
   if command -v tailscale >/dev/null && ! running "$SERVE"; then
     if ((public)); then
       systemd-run --user --quiet --unit "$SERVE" tailscale funnel 8000
@@ -47,8 +54,14 @@ start() {
       systemd-run --user --quiet --unit "$SERVE" tailscale serve 8000
     fi
   fi
-  for _ in $(seq 30); do healthy http://127.0.0.1:8000 && break; sleep 1; done
   status
+}
+
+ours_on_8000() {  # whether the process listening on :8000 is the API unit's own
+  local pid
+  pid=$(systemctl --user show -p MainPID --value "$API" 2>/dev/null || true)
+  [[ -n $pid && $pid != 0 ]] || return 1
+  ss -Hltnp 'sport = :8000' 2>/dev/null | grep -q "pid=$pid,"
 }
 
 status() {

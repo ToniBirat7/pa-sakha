@@ -9,6 +9,7 @@ it expires; a token is 256.
 
 import base64
 import hashlib
+import hmac
 import secrets
 from dataclasses import dataclass
 from datetime import datetime
@@ -152,9 +153,25 @@ async def session_of(
     return None if found is None else Session(found.id, found.subject, found.expires_at)
 
 
+def _derived(salt: str, spent: str) -> tuple[str, str]:
+    """The access and refresh token a rotation of `spent` gives under this salt: the same pair
+    each time, so a spent token sent again gets the answer it was given (migration 0075). The
+    salt is random per rotation and kept only in the database, so the spent token alone does
+    not give the pair."""
+    key = bytes.fromhex(salt)
+
+    def token(label: str) -> str:
+        mac = hmac.new(key, f"{label}:{spent}".encode(), hashlib.sha256).digest()
+        return base64.urlsafe_b64encode(mac).rstrip(b"=").decode("ascii")
+
+    return token("access"), token("refresh")
+
+
 async def rotate(sessions: async_sessionmaker[AsyncSession], refresh_token: str) -> Issued | None:
-    """New tokens for a refresh token, which stops working; a stolen one used after its owner
-    refreshed finds nothing."""
+    """New tokens for a refresh token, which is then spent. A spent token sent again gets the
+    same pair until that pair has been in use for a minute (`sign_in_by_spent_refresh`): the
+    web app's parallel requests each refresh with the token they hold, and a phone whose answer
+    was lost sends it again. After that it finds nothing."""
     old = _hash(refresh_token)
     async with sessions() as session, session.begin():
         found = (
@@ -162,26 +179,81 @@ async def rotate(sessions: async_sessionmaker[AsyncSession], refresh_token: str)
                 text("SELECT id, user_id FROM sign_in_by_refresh(:refresh)"), {"refresh": old}
             )
         ).first()
+    if found is not None:
+        salt = secrets.token_hex(32)
+        access, refresh = _derived(salt, refresh_token)
+        async with user_session(sessions, found.user_id) as session:
+            row = (
+                await session.execute(
+                    update(SignIn)
+                    .where(SignIn.id == found.id, SignIn.refresh_hash == old)
+                    .values(
+                        access_hash=_hash(access),
+                        access_expires_at=func.now() + text(f"interval '{ACCESS_HOURS} hours'"),
+                        refresh_hash=_hash(refresh),
+                        refresh_expires_at=func.now() + text(f"interval '{REFRESH_DAYS} days'"),
+                        previous_refresh_hash=old,
+                        rotation_salt=salt,
+                        rotation_seen_at=None,
+                    )
+                    .returning(SignIn.subject, SignIn.access_expires_at)
+                )
+            ).first()
+        if row is not None:
+            return Issued(access, refresh, Session(found.id, row.subject, row.access_expires_at))
+        # Another request rotated the same token a moment ago: it is now the spent one.
+    return await _again(sessions, refresh_token)
+
+
+async def _again(sessions: async_sessionmaker[AsyncSession], refresh_token: str) -> Issued | None:
+    """The pair a spent refresh token was given, while it is still honoured; its access token
+    gets a fresh hour, since a phone may send the spent token long after the rotation."""
+    old = _hash(refresh_token)
+    async with sessions() as session, session.begin():
+        found = (
+            await session.execute(
+                text("SELECT id, user_id, salt FROM sign_in_by_spent_refresh(:refresh)"),
+                {"refresh": old},
+            )
+        ).first()
     if found is None:
         return None
-    access, refresh = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+    access, refresh = _derived(found.salt, refresh_token)
     async with user_session(sessions, found.user_id) as session:
         row = (
             await session.execute(
                 update(SignIn)
-                .where(SignIn.id == found.id, SignIn.refresh_hash == old)
-                .values(
-                    access_hash=_hash(access),
-                    access_expires_at=func.now() + text(f"interval '{ACCESS_HOURS} hours'"),
-                    refresh_hash=_hash(refresh),
-                    refresh_expires_at=func.now() + text(f"interval '{REFRESH_DAYS} days'"),
+                .where(
+                    SignIn.id == found.id,
+                    SignIn.previous_refresh_hash == old,
+                    SignIn.access_hash == _hash(access),
                 )
+                .values(access_expires_at=func.now() + text(f"interval '{ACCESS_HOURS} hours'"))
                 .returning(SignIn.subject, SignIn.access_expires_at)
             )
         ).first()
     if row is None:
         return None
     return Issued(access, refresh, Session(found.id, row.subject, row.access_expires_at))
+
+
+async def still_signed_in(
+    sessions: async_sessionmaker[AsyncSession], user_id: UUID, sign_in_id: UUID
+) -> bool:
+    """Whether a device's sign-in is neither revoked nor past its refresh token's days."""
+    async with user_session(sessions, user_id) as session:
+        return bool(
+            await session.scalar(
+                select(func.count())
+                .select_from(SignIn)
+                .where(
+                    SignIn.id == sign_in_id,
+                    SignIn.user_id == user_id,
+                    SignIn.revoked_at.is_(None),
+                    SignIn.refresh_expires_at > func.now(),
+                )
+            )
+        )
 
 
 async def revoke(sessions: async_sessionmaker[AsyncSession], sign_in_id: UUID) -> None:

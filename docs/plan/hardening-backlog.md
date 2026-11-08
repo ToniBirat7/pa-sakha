@@ -106,3 +106,19 @@ Four read-only reviews ran that day; each finding below was read in the code (an
 | R22 | Item titles carry no taint, so a title taken from someone else's words reads as the person's own in later prompts | open, design |
 | R23 | Facts that start later are served as current; Bikram Sambat month spellings and ordinals do not meet; the cache counts about two thirds of what a segment holds; `forget` leaves the value the forgotten one replaced | months and ordinals done (one name per month in `text.stem`, "15th" is 15); a later start not taken: the extractor is asked only for the day a fact holds from, so a future one is its mistake, a prompt matter for a trial; `forget` not taken: whether the older value goes too or comes back is the founder's; the cache's count open |
 | R24 | The Nepali rewrite of a reply runs after the checks on it; a brain answer is lost when Google ends the session while it waits; a task's words wait to be read until the person talks again | done: the rewrite is checked as the first reply was, and none runs on someone else's words (a Devanagari reply naming a provider in Latin letters, "म Gemini हुँ", was not caught at all); the answer goes to the session open now; a task's words wait to be read as any said in Talk |
+
+## Review of 2026-11-09, night: sign-in, rights, captures and rituals, clients
+
+Four more read-only reviews ran that night, on sign-in and the API's surface, the person's rights (export, deletion, key rotation, restore), captures and the daily rituals, and the web and phone apps.
+A crash run of 30 people (`crash_run.py --people 30`) found nothing lost and nothing done twice before the fixes began.
+
+| # | What | State |
+|---|---|---|
+| N1 | A refresh token worked once: the web app's parallel requests after the hour each refreshed with it and the losers cleared the cookie, and a phone whose refresh answer was lost held a spent token; both signed the person out | done: a spent token gets the same pair again until that pair has been in use for a minute (migration 0075) |
+| N2 | A socket was signed in once: a sign-out, a revoked device, a deleted account or a minor signal set by a turn left an open Talk or Live socket taking turns | done: `deps.socket_still_allowed` before each turn, and every 30 s while the person talks to the front alone |
+| N3 | Uvicorn's access and WebSocket lines carried the query string (a memory search's words, a speech ticket) into the journal | done: `NoQuery` on uvicorn's handlers |
+| N4 | `stack.sh start --public` put Funnel on whatever held :8000, perhaps a hand-started API with dev sign-in | done: the tailnet or Funnel is started only when the unit's own process holds the port |
+| N5 | The session cookie went without `Secure` behind Funnel, and a public API without a cookie key signed every web session out at each restart | done |
+| N6 | Every `/v1/voice/*` route took 11 MB bodies, JSON included | done: only the routes that take a file |
+| N7 | A socket opened while the sign-in provider's keys could not be read raised instead of closing | done: closed with 1013 |
+| N8 | Key rotation never finished for anyone with a message, since most messages have no `heard` and `_opens` tried to open the empty column | done |

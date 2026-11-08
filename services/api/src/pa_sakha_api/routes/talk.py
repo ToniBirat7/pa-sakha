@@ -40,7 +40,12 @@ from opentelemetry import trace
 from pydantic import BaseModel, ValidationError
 
 from pa_sakha_api import workflows
-from pa_sakha_api.deps import AdultPrincipalDep, Principal, socket_principal
+from pa_sakha_api.deps import (
+    AdultPrincipalDep,
+    Principal,
+    socket_principal,
+    socket_still_allowed,
+)
 from pa_sakha_api.routes.chat import TurnOut, run_turn
 from pa_sakha_api.turns import TooManyTurnsError, Turns
 from pa_sakha_core import tasks
@@ -99,6 +104,8 @@ SAID_WITHIN_S = 4.0  # an answer the front has not begun to say by then is read 
 # option A). A turn is about 4 s before the model on a warm cache, longer with tools.
 BRAIN_WITHIN_S = 6.0
 REOPEN_S = 1.0  # the wait before a session Google ended is opened again
+# How often an open Talk checks the person may still talk (`deps.socket_still_allowed`).
+STILL_ALLOWED_EVERY_S = 30.0
 READ_EVERY = 12  # utterances gathered before they are read into memory
 READ_AFTER_S = 600.0  # or this long after the first of them
 KEY_REST_S = 3600.0  # a key Google refused a session rests this long
@@ -263,9 +270,35 @@ class Talk:
         """Words the device says itself, outside any turn of the front (`tell_talks`)."""
         await self._send({"type": "read", "text": text, "cloud": cloud})
 
+    async def _shut_out(self) -> bool:
+        """Whether the person may no longer talk here (`socket_still_allowed`); when so, Talk
+        ends with the code that says why."""
+        try:
+            code = await socket_still_allowed(self._state, self._principal)
+        except Exception:
+            log.warning("talk could not check the sign-in", exc_info=True)
+            return False
+        if code is None:
+            return False
+        self.code = code
+        self._gone.set()
+        live = self._live
+        if live is not None:
+            with suppress(Exception):
+                await live.close()
+        return True
+
+    async def _watch(self) -> None:
+        """The sign-in checked again while the person talks to the front alone."""
+        while not self._gone.is_set():
+            await asyncio.sleep(STILL_ALLOWED_EVERY_S)
+            if await self._shut_out():
+                return
+
     async def run(self) -> None:
         await self._read()  # what a Talk that ended without reading it left, a restart's
         reading = asyncio.create_task(self._device())
+        watching = asyncio.create_task(self._watch())
         try:
             while not self._gone.is_set() and not self.capped:
                 # A session Google ended is taken up again on its own key while that works.
@@ -327,8 +360,11 @@ class Talk:
                     self._end_turn()
         finally:
             reading.cancel()
+            watching.cancel()
             with suppress(asyncio.CancelledError):
                 await reading
+            with suppress(asyncio.CancelledError):
+                await watching
             # The turns themselves run on and store their replies, which the chat shows.
             for waiting in self._working:
                 waiting.cancel()
@@ -428,6 +464,8 @@ class Talk:
         What the front is handed when the brain has not answered is written in code, in the
         person's language, with a status that says what it is (`front.brain_answer`)."""
 
+        if await self._shut_out():
+            return
         await self._send({"type": "thinking", "heard": said})
         begun = time.monotonic()
         client_id = uuid7()
