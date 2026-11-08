@@ -552,7 +552,7 @@ def grade(case: TrajectoryCase, state: State, turn: TurnResult | None = None) ->
             problems.append(f"{len(state.questions)} questions asked, expected one")
         else:
             problems += [
-                f"no answer offered names {reading!r}"
+                f"no answer offered names {reading!r}: {list(state.questions[0])}"
                 for reading in asks.readings
                 if not any(_has(option, reading) for option in state.questions[0])
             ]

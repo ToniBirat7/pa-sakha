@@ -35,8 +35,10 @@ Sessions = async_sessionmaker[AsyncSession]
 # a correction the person states is stored and not asked about, with its phrasings in three
 # scripts (`correct` 8 of 12 to 12 of 12 on the chat model, progress log item 64): 18,173.
 # The same day, that asked what it is Sakha says its name, with its spelling in Devanagari
-# (`identity` 19 of 23 to 23 of 23, progress log item 69): 18,242.
-FIXED_CHARS = 18_250
+# (`identity` 19 of 23 to 23 of 23, progress log item 69): 18,242. Then that asked to be
+# interviewed, Sakha puts the first question as a card (`interview-me` from prose to a card in
+# both scripts, item 70): 18,377.
+FIXED_CHARS = 18_400
 
 
 async def test_the_fixed_part_of_a_chat_request_stays_under_its_limit(

@@ -840,7 +840,9 @@ SCENARIOS: tuple[Scenario, ...] = (
         reply="Which Sita should I remind you to call?",
     ),
     # Report 53 section 7, build 3: asked to be interviewed, Sakha puts one question as a
-    # card, not a run of questions in prose (the founder's live test of 2026-11-07).
+    # card, not a run of questions in prose (the founder's live test of 2026-11-07). Its
+    # answers cover kinds of work; a job is worded many ways ("Employed / Salaried", "IT ra
+    # software"), one's own business nearly always as such (the trial of 2026-11-08).
     Scenario(
         "interview-me",
         "clarify",
@@ -848,7 +850,7 @@ SCENARIOS: tuple[Scenario, ...] = (
             "en": "Interview me so you know my work well. Ask away.",
             "ne_mix": "Mero kaam ramrari bujhna malai interview gara. Sodha.",
         },
-        asks=Asked(("job", "business")),
+        asks=Asked(("business",)),
         oracle=(
             Step(
                 "ask_user",
