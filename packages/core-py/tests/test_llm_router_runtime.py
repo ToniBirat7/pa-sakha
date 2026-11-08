@@ -472,3 +472,28 @@ async def test_a_run_holding_provider_data_skips_every_endpoint_that_trains() ->
     with provenance.run_holding("google"), pytest.raises(ProviderDataRefusedError):
         await alone.request(ask, None, params)
     assert (await alone.request(ask, None, params)).model_name == "trains"
+
+
+async def test_a_request_past_an_endpoints_minute_goes_to_the_next_unsent() -> None:
+    """Groq's free models take 8,000 tokens a minute, less than a long chat turn, and answered
+    one 429 at once, resting the keys a short turn could have used (2026-11-08)."""
+    from pydantic_ai.messages import ModelRequest
+    from pydantic_ai.models import ModelRequestParameters
+
+    from pa_sakha_core.llm import provenance
+    from pa_sakha_core.llm.router import TooLargeError, WithinItsMinute, request_chars
+
+    free = load_registry(Path(registry.__file__).with_name("models.free.toml"))
+    assert free.endpoints["qwen"].limits is not None
+    model = Router(free, _settings(), _builder()).model("fast", intimate=False)
+    params = ModelRequestParameters()
+    long: list[ModelMessage] = [ModelRequest.user_text_prompt("plan my day " * 4_000)]
+    assert request_chars(long, params) > 8_000 * 4
+    with provenance.run_holding("google"):  # past the Gemini keys, to Groq's qwen first
+        answered = await model.request(long, None, params)
+    assert answered.model_name != free.endpoints["qwen"].model
+    small = WithinItsMinute(TestModel(model_name="groq"), 8_000)
+    short: list[ModelMessage] = [ModelRequest.user_text_prompt("plan my day")]
+    assert (await small.request(short, None, params)).model_name == "groq"
+    with pytest.raises(TooLargeError):
+        await small.request(long, None, params)

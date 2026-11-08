@@ -1,3 +1,4 @@
+import json
 import logging
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -301,6 +302,80 @@ class NotOnProviderData(WrapperModel):
             yield stream
 
 
+class TooLargeError(ModelAPIError):
+    """A request larger than the endpoint takes in a minute; the chain goes on to the next."""
+
+
+# Characters a token holds, counted low (English runs about four; Devanagari fewer), so a
+# request is passed over only when even the low count is past the endpoint's minute.
+CHARS_A_TOKEN = 4
+
+
+def request_chars(
+    messages: list[ModelMessage], model_request_parameters: ModelRequestParameters
+) -> int:
+    """About what a request sends: the words of its messages and instructions, tool calls'
+    arguments, and the tools' names, descriptions and schemas."""
+    total = 0
+    for message in messages:
+        total += len(getattr(message, "instructions", None) or "")
+        for part in message.parts:
+            content = getattr(part, "content", None)
+            if isinstance(content, str):
+                total += len(content)
+            elif content is not None:
+                total += len(json.dumps(content, default=str))
+            args = getattr(part, "args", None)
+            if args is not None:
+                total += len(args if isinstance(args, str) else json.dumps(args, default=str))
+    for tool in (*model_request_parameters.function_tools, *model_request_parameters.output_tools):
+        total += len(tool.name) + len(tool.description or "")
+        total += len(json.dumps(tool.parameters_json_schema))
+    return total
+
+
+class WithinItsMinute(WrapperModel):
+    """An endpoint whose tokens a minute (`limits.tpm`) are fewer than a request holds: Groq's
+    free models take 8,000, less than one long chat turn, and answered such a request 429 in
+    100 ms, which rested the keys a short turn could have used (2026-11-08). Passed over before
+    anything is sent."""
+
+    def __init__(self, wrapped: Model, tpm: int) -> None:
+        super().__init__(wrapped)
+        self.tpm = tpm
+
+    def _refuse(self, messages: list[ModelMessage], params: ModelRequestParameters) -> None:
+        tokens = request_chars(messages, params) // CHARS_A_TOKEN
+        if tokens > self.tpm:
+            log.info(
+                "%s passed over: about %d tokens, %d a minute", self.model_name, tokens, self.tpm
+            )
+            raise TooLargeError(self.model_name, f"about {tokens} tokens, {self.tpm} a minute")
+
+    async def request(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+    ) -> ModelResponse:
+        self._refuse(messages, model_request_parameters)
+        return await super().request(messages, model_settings, model_request_parameters)
+
+    @asynccontextmanager
+    async def request_stream(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+        run_context: RunContext[Any] | None = None,
+    ) -> AsyncGenerator[StreamedResponse]:
+        self._refuse(messages, model_request_parameters)
+        async with super().request_stream(
+            messages, model_settings, model_request_parameters, run_context
+        ) as stream:
+            yield stream
+
+
 class Quickest(FallbackModel):
     """A chain that, for each request, puts its endpoints that have lately answered slowly
     (`KeyPool.slow`) behind the others, keeping each group in the registry's order."""
@@ -394,6 +469,8 @@ class Router:
             except MissingApiKeyError as exc:
                 missing = exc
                 continue
+            if endpoint.limits is not None and endpoint.limits.tpm is not None:
+                built = WithinItsMinute(built, endpoint.limits.tpm)
             models.append(NotOnProviderData(built) if endpoint.trains else built)
         if not models:
             raise missing or MissingApiKeyError(f"tier {tier} has no endpoint")
