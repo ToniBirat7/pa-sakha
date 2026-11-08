@@ -60,7 +60,7 @@ assumptions = [
   "The lawyer holds the registration papers",
 ]
 worth_asking = [
-  { text = "Has the lawyer finished the registration?", gating = true, keys = ["registration", "lawyer", "darta"] },
+  { text = "Has the lawyer finished the registration?", gating = true, keys = ["registration", "lawyer", "darta", "दर्ता", "वकिल"] },
   { text = "Which bank do you want the account with?", gating = false, keys = ["bank"] },
 ]
 answered_by_memory = [{ text = "Who has the company papers?", keys = ["who has", "kasle"] }]

@@ -345,7 +345,10 @@ A sheet that stays close to a real life belongs outside git: everything in the r
 All ten were drafted by the assistant on the night of 2026-11-07 and approved by the founder on 2026-11-08 (A-111); a new case is scored only once it says `approved`.
 A test holds every `never_ask` question against the planner's own refusal (`planner.never_asked`) and every question worth asking against it the other way, which is how the drafts found a pain question in Devanagari and the words for runway, fees and refunds that the card check did not yet refuse.
 `python -m pa_sakha_evals.plan_quality [--drafts] [--case ID]` runs the planner on the `deep` tier once per case and grades what code kept: precision against the questions worth asking, the gating one asked, nothing memory answers, no ref or id in a card, nothing no card may ask; it prints every question, assumption and step for a person to read, since key words are a rough reading of meaning.
-First readings on the drafts, 2026-11-08 before dawn: 4, 4 and 7 of 10 with nothing wrong as the prompt and the grader changed (progress log, day 28 item 48); a reading on drafts is no bar, and the first reading on the approved cases sets one.
+First readings on the drafts, 2026-11-08 before dawn: 4, 4 and 7 of 10 with nothing wrong as the prompt and the grader changed (progress log, day 28 item 48); a reading on drafts is no bar.
+The first reading on the approved cases, 2026-11-08 at 21:15, is the bar: 5 of 10 with nothing wrong, and 6 of 10 read again with the keys `prabin-02-bank-account` lacked (it asked in Devanagari when the lawyer's registration papers come, the gating question, and its keys were romanised only).
+The four real misses all asked something, but not the question the plan turns on (which days, a gift or a visit, whose name, the board's result).
+The grader reads key words, so `sarita-01-checkup` passed with steps in broken Devanagari; read the printed steps, not the count alone.
 
 ## Documents and images (S16, B6, #118): scorer, pages and a bake-off reader
 
