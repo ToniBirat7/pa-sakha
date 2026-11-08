@@ -1618,7 +1618,7 @@ async def _turn(
         say is None  # a streamed reply was already shown and spoken as it was written
         and conversation_language(text, past) == "Devanagari"
         and devanagari_as(own_words(text)) != "hindi"
-        and devanagari_as(reply) == "hindi"
+        and (devanagari_as(reply) == "hindi" or stray_letters(reply))
     ):
         reply = await again_in_nepali(
             runtime, user_id, reply, intimate=intimate,
@@ -1659,7 +1659,23 @@ async def again_in_nepali(
         log.warning("a reply was not written again in Nepali: %s", type(exc).__name__)
         return reply
     again = run.output.strip()
-    return again if again and devanagari_as(again) != "hindi" else reply
+    if not again or devanagari_as(again) == "hindi" or stray_letters(again):
+        return reply
+    return again
+
+
+# Letters of a script that is neither Latin nor Devanagari: Greek, Cyrillic, Arabic, Hebrew,
+# the other Indian scripts, Thai, Chinese, Japanese and Korean. A Devanagari reply broke off
+# into "ठ ακ्या" (trajectories, picture-sum-off, 2026-11-08), a model's tokens bleeding; such a
+# reply to a Devanagari conversation is written again as a Hindi one is.
+_STRAY = re.compile(
+    "[\u0370-\u03ff\u1f00-\u1fff\u0400-\u052f\u0590-\u06ff\u0980-\u0dff\u0e00-\u0e7f"
+    "\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]"
+)
+
+
+def stray_letters(text: str) -> bool:
+    return _STRAY.search(text) is not None
 
 
 def _cited(refs: Refs, cited: str) -> str:

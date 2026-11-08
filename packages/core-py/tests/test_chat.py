@@ -2153,3 +2153,29 @@ async def test_a_hindi_reply_to_a_nepali_message_is_written_again_in_nepali(
         runtime = LlmRuntime(Router(load_registry(), settings, build(again)), sessions)
         turn = await take_turn(runtime, sessions, keyring, user, said, KTM, now=NOW)
         assert turn.reply == wanted
+
+
+async def test_a_devanagari_reply_with_letters_of_another_script_is_written_again(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    broken = "कुल खर्च ठ ακ्या भयो।"
+    whole = "कुल खर्च १,८७५ रुपैयाँ भयो।"
+
+    def model(endpoint: Endpoint) -> Model:
+        def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            if not info.output_tools:
+                return ModelResponse(parts=[TextPart(whole)], model_name=endpoint.model)
+            final: dict[str, Any] = {"reply": broken, "cited": []}
+            return ModelResponse(
+                parts=[ToolCallPart(info.output_tools[0].name, final)], model_name=endpoint.model
+            )
+
+        return FunctionModel(respond, model_name=endpoint.model)
+
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    user = await create_account(sessions, keyring)
+    runtime = LlmRuntime(Router(load_registry(), settings, model), sessions)
+    turn = await take_turn(runtime, sessions, keyring, user, "कुल खर्च कति भयो?", KTM, now=NOW)
+    assert turn.reply == whole
+    assert chat.stray_letters(broken) and not chat.stray_letters(whole)
+    assert not chat.stray_letters("Hari ko ghar Pokhara ma cha, Rs 1,875.")
