@@ -6,6 +6,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import time
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
@@ -345,6 +346,9 @@ async def test_the_brain_answers_the_tool_and_a_silent_front_is_read_by_the_devi
     # How much of the reply the front said is logged as a share, with no word of it.
     drift = [r.getMessage() for r in caplog.records if "the reply" in r.getMessage()]
     assert drift == [logged]
+    # And how long the brain took, a number alone.
+    timed = [r.getMessage() for r in caplog.records if "the brain answered" in r.getMessage()]
+    assert len(timed) == 1 and re.fullmatch(r"talk: the brain answered in \d+\.\d s", timed[0])
     # The brain's turn stored the exchange once; the front's words are not kept again.
     assert [(m["role"], m["text"]) for m in messages] == [
         ("user", "What should I do first?"),
@@ -434,6 +438,9 @@ async def test_a_slow_brain_is_told_as_working_and_its_result_lands_later(
     claims = [r for r in caplog.records if "claimed work" in r.getMessage()]
     assert len(claims) == (1 if front_says_it else 0)
     assert all("saving" not in r.getMessage() for r in caplog.records)
+    # A turn past the cap is timed when it lands, so the times include the slow ones.
+    timed = [r.getMessage() for r in caplog.records if "the brain answered" in r.getMessage()]
+    assert len(timed) == 1 and float(timed[0].split()[-2]) >= 0.4
 
 
 async def test_a_turn_past_the_limit_is_queued_as_a_task_and_its_result_lands(

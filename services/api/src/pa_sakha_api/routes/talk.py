@@ -292,7 +292,13 @@ class Talk:
                         await self._flush()  # a result that landed while no session was open
                         await self._front_loop(live)
                 except Exception as exc:  # a session Google ended or refused: open another
-                    log.warning("the live front ended: %s", type(exc).__name__)
+                    # The status code only, never the message: it tells a refused key (403)
+                    # from a busy model (429) or a dropped socket (1011) with no content.
+                    log.warning(
+                        "the live front ended: %s %s",
+                        type(exc).__name__,
+                        getattr(exc, "code", None) or "",
+                    )
                     if self._gone.is_set():
                         break
                     if not opened and resuming:
@@ -421,6 +427,7 @@ class Talk:
         person's language, with a status that says what it is (`front.brain_answer`)."""
 
         await self._send({"type": "thinking", "heard": said})
+        begun = time.monotonic()
         client_id = uuid7()
         try:
             task = self._start_turn(said, tainted, client_id)
@@ -437,7 +444,7 @@ class Talk:
             out = await asyncio.wait_for(asyncio.shield(task), within)
         except TimeoutError:
             turn.reply = in_their_way(WORKING, said)
-            waiting = asyncio.create_task(self._land(task, said, client_id, tainted))
+            waiting = asyncio.create_task(self._land(task, said, client_id, tainted, begun))
             self._working.add(waiting)
             waiting.add_done_callback(self._working.discard)
             await self._send({"type": "working", "heard": said})
@@ -448,6 +455,7 @@ class Talk:
             turn.reply = in_their_way(SORRY, said)
             await self._answer(live, turn, fc, brain_answer(turn.reply, "failed"))
             return
+        _timed(begun)
         turn.reply, turn.provider_data = out.reply, out.provider_data
         say = ON_SCREEN if out.provider_data else out.reply
         await self._send({"type": "turn", "said": said, "turn": out.model_dump(mode="json")})
@@ -501,7 +509,12 @@ class Talk:
             return None
 
     async def _land(
-        self, task: asyncio.Task[TurnOut], said: str, client_id: UUID, tainted: bool
+        self,
+        task: asyncio.Task[TurnOut],
+        said: str,
+        client_id: UUID,
+        tainted: bool,
+        begun: float,
     ) -> None:
         """A turn that ran on past the cap: its result is shown as it lands and handed to the
         front at the next quiet moment (`_flush`). One that failed is said sorry for by the
@@ -510,6 +523,7 @@ class Talk:
         state, user_id = self._state, self._principal.user_id
         try:
             out = await asyncio.shield(task)
+            _timed(begun)
         except Exception:
             log.exception("a talk turn past the cap could not be answered")
             if listed is not None:
@@ -855,6 +869,14 @@ class Talk:
             return
         if budget_state(spent, state.runtime.registry.budgets["free"]) == "hard":
             self.capped = True
+
+
+def _timed(begun: float) -> None:
+    """How long the brain took on a spoken turn, in time or past the cap, as a number with no
+    word of the turn: a week of the beta gives the times `BRAIN_WITHIN_S` is set against (the
+    front eval's timing trial, 2026-11-08: a 3 s cap brought the first sound from 6.9 s to 4.0
+    s on a scripted brain, and the real brain's times were not known)."""
+    log.info("talk: the brain answered in %.1f s", time.monotonic() - begun)
 
 
 def loudness(pcm: bytes) -> float:
