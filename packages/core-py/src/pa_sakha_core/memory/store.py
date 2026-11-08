@@ -6,6 +6,7 @@ own `forget` deletes the fact and its versions. All calls take a session from `u
 """
 
 import json
+import re
 from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -411,6 +412,8 @@ async def remember(
                 sealer, session, old.row, old.content, actor, "supersede", "a newer value"
             )
             return Outcome("superseded", fact_id, "active")
+        if agrees(old.content.value, c.value):  # the same thing in more or fewer words
+            return await _reinforce(sealer, session, old, candidate, actor, now)
         fact_id = await _insert(
             sealer, session, candidate, "conflict", subject_id, object_id, actor
         )
@@ -419,6 +422,29 @@ async def remember(
         sealer, session, candidate, verdict.status, subject_id, object_id, actor
     )
     return Outcome("added", fact_id, verdict.status)
+
+
+# Words that turn a value against what is held: never read as agreement ("not in Pokhara any
+# more" holds every word of "Pokhara").
+_DENIAL = frozenset(
+    "not no never longer anymore former ex used stopped quit left moved hoina haina chaina "
+    "chhaina hoena nai होइन हैन छैन नभएको पहिले पूर्व छोडे छोडेँ".split()
+)
+
+
+def agrees(held: str, said: str) -> bool:
+    """Whether `said` says what `held` says in more or fewer words: one's words hold all the
+    other's, the figures are the same, and neither has a word of denial. The chatter suite,
+    2026-11-08: "playing the madal on weekends" read from the sitting where the person had
+    said "playing the madal" was held again in conflict."""
+    x, y = set(normalize(held).split()), set(normalize(said).split())
+    if not x or not y or (x | y) & _DENIAL:
+        return False
+    if {int(n) for n in re.findall(r"\d+", held.replace(",", ""))} != {
+        int(n) for n in re.findall(r"\d+", said.replace(",", ""))
+    }:
+        return False
+    return x <= y or y <= x
 
 
 async def _insert(

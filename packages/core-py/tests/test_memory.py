@@ -798,3 +798,36 @@ async def test_a_write_about_one_person_opens_only_what_is_known_about_them(
     assert opened.count("facts") == 1
     again = await _remember(sessions, keyring, user, about("me", "works at", "a bank"))
     assert again.action == "added"
+
+
+async def test_a_reading_that_agrees_with_what_the_person_said_is_no_conflict(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """The chatter suite on the model, 2026-11-08: the turn kept "likes: playing the madal" as
+    the person said it, and the sorting of the same sitting read "playing the madal on
+    weekends", which was held again in conflict. A value that only adds words to the one
+    held, with no other figure and no word of denial, says the same thing: it reinforces."""
+    user = await create_account(sessions, keyring)
+    await _remember(sessions, keyring, user, _c("me", "likes", "playing the madal"))
+    for value in ("playing the madal on weekends", "madal"):
+        outcome = await _remember(
+            sessions, keyring, user, _c("me", "likes", value, trust="inferred", confidence=0.8)
+        )
+        assert outcome.action == "reinforced", value
+    await _remember(sessions, keyring, user, _c("me", "lives in", "Pokhara"))
+    await _remember(sessions, keyring, user, _c("Sunil", "owes me", "3,500 rupees"))
+    await _remember(sessions, keyring, user, _c("me", "bike servicing", "Monday 5 October"))
+    for subject, predicate, value in (
+        ("me", "lives in", "not in Pokhara any more"),  # a denial is never agreement
+        ("me", "lives in", "Pokhara हैन"),
+        ("Sunil", "owes me", "3,500 rupees and 2,000 more"),  # another figure
+        ("me", "bike servicing", "Monday 5 October at 11 am"),
+        ("me", "lives in", "Butwal"),
+    ):
+        outcome = await _remember(
+            sessions, keyring, user, _c(subject, predicate, value, trust="inferred", confidence=0.8)
+        )
+        assert outcome.action == "conflict", value
+    facts = await _facts(sessions, keyring, user)
+    assert facts["playing the madal"] == ("active", "user_direct")
+    assert "playing the madal on weekends" not in facts
