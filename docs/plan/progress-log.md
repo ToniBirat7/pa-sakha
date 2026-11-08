@@ -30,7 +30,7 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 - Day 28's list below still holds; the new APK and the API restart now also put R1 to R18 and the night's N and P rows live. The daily database is at migration 0079 already (the gate migrates it), which the API still on the day's code reads as before.
 - The APK was rebuilt from ee9a468 (the phone fixes N26 to N37 and both error screens); restart the API with `systemctl --user stop pa-sakha-api; tools/stack.sh start`.
 - After the restart, a migration can drop `replayable_extractions()`, which only the code before 0076 reads.
-- Open for the founder: Q-85 (forgetting a fact's older values) and Q-86 (an approved item from the calendar). Open in the backlog: N24, N38, P18 to P21, P24, W5, W6, W9, W10, W12, W13, W15, W16, L1, L4, C3, C6, C7.
+- Open for the founder: Q-85 (forgetting a fact's older values) and Q-86 (an approved item from the calendar). Open in the backlog: N24, N38, P18 to P21, P24, W5, W6, W9, W10, W12, W13, W15, W16, W21, L1, L4, C3, C6, C7.
 - The web app's JavaScript is at 122.9 of its 125 kB budget.
 - R20, for the founder: a hard turn is told by the message's words alone, so "when should I take my diabetes medicine" goes to Gemini first with the person's health facts in the prompt; reading `is_sensitive` and the hits as well would send it to Groq first.
 - R21 is a trial on a `try/` branch when the evals' Groq organization has its day: cut earlier messages, `list_items` and `read_page`, drop hits already in core.md, and list only the tools that can work this turn.

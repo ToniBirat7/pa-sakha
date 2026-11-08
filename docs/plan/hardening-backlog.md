@@ -191,7 +191,7 @@ Three more read-only reviews: uploaded files, links and pictures; the guard, app
 ## Review of 2026-11-09, at dawn: memory's writes, onboarding and settings
 
 Two more read-only reviews: how a fact is written, settled, corrected and filed; onboarding, settings, reminders and Tell the team.
-17 findings, each reproduced in a test on the code before the fix where it was fixed, and an 18th the gate found at 04:00.
+17 findings, each reproduced in a test on the code before the fix where it was fixed, an 18th the gate found at 04:00, and three from a read of what else the hour can break.
 
 | # | What | State |
 |---|---|---|
@@ -213,6 +213,9 @@ Two more read-only reviews: how a fact is written, settled, corrected and filed;
 | W16 | `may_nudge` is written but nothing reads it | open: the nudges it was for are not built; left for them |
 | W17 | `beta feedback` lost every note it had already marked read when one note could not be opened, and a burst of notes all counted the same nine | done: each note opens on its own and one that fails stays unread, logged by its error's type alone; a lock before the day's count |
 | W18 | A night whose data cannot be opened (keys gone) was tried twice more, 30 s apart, each holding one of memory's eight slots, so eight such nights stopped every capture's sorting behind them | done: given up at once, as rituals, reminders and the calendar already were |
+| W19 | A capture that cannot be opened (keys gone, a damaged row) was tried three times, each holding a memory slot, and replayed every ten minutes | done: held as unreadable at once, which the replay never takes up again |
+| W20 | The test of a plan queued twice failed between 07:30 and 11:30 in Kathmandu, when the ritual sweep made the plan first | done: the test's rituals are set hours away from now |
+| W21 | The test API runs the real schedules, so a sweep at some hour can work on other tests' users and fill a queue | open: W18 and W19 make those failures fast; pausing the schedules in the harness wants DBOS's re-apply checked first |
 
 ## Review of 2026-11-09, at first light: keys, the model runtime and the masker, the calendar
 

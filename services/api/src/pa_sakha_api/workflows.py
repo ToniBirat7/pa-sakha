@@ -179,6 +179,13 @@ async def sort_event(user_id: str, event_id: str, timezone: str) -> str:
             )
             if result.status != "done":
                 job.status = "held"  # skipped, paused or waiting: nothing was read in
+    except PERMANENT:
+        # The account's keys are gone, or this capture cannot be opened: three tries held a
+        # memory slot each, and the replay sweep sent it again every ten minutes. Held as
+        # unreadable, it is never replayed.
+        with contextlib.suppress(Exception):  # an account deleted meanwhile has no row
+            await record_status(deps.sessions, who, UUID(event_id), "held", "unreadable", timezone)
+        return "held"
     except Exception as exc:
         raise StepError(type(exc).__name__) from None
     return result.status

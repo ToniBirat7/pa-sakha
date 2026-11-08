@@ -666,11 +666,36 @@ async def test_a_night_that_cannot_open_the_data_fails_at_once(
     assert tries == 1
 
 
+async def test_a_capture_that_cannot_be_opened_is_held_at_once(
+    dumps: DumpApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Three tries 2 s apart held a memory slot, and the replay sweep sent it again every ten
+    minutes; a capture whose keys are gone is held as unreadable, never replayed."""
+    del dumps  # the workflows' dependencies
+    tries = 0
+
+    async def unreadable(*args: Any, **kwargs: Any) -> Any:
+        nonlocal tries
+        tries += 1
+        raise DecryptionError
+
+    monkeypatch.setattr(workflows, "read_event_text", unreadable)
+    assert await workflows.sort_event(str(uuid7()), str(uuid7()), KTM) == "held"
+    assert tries == 1
+
+
 async def test_a_plan_queued_twice_leaves_one_task_row(dumps: DumpApi) -> None:
     """The second queueing of today's plan (a later slot, a redeploy) finds it made and opens
     no task row that the person would see as "held"."""
     headers = await dumps.api.adult("user_plan_queued_twice")
-    body = {"timezone": KTM}
+    # Neither ritual due now: with the default 07:30, a ritual sweep between 07:30 and 11:30
+    # made the plan itself, and the test's own `make_ritual` found it made.
+    local = await _local_now()
+    body = {
+        "timezone": KTM,
+        "morning_at": (local + timedelta(hours=6)).time().replace(microsecond=0).isoformat(),
+        "evening_at": (local + timedelta(hours=9)).time().replace(microsecond=0).isoformat(),
+    }
     assert (await dumps.api.client.put("/v1/me/settings", headers=headers, json=body)).is_success
     user = await find_identity(dumps.sessions, PROVIDER, "user_plan_queued_twice")
     assert user is not None
