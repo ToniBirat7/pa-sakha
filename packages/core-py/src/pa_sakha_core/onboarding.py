@@ -8,11 +8,12 @@ list is a first draft; the M1 interviews (#22) should revise it.
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, time
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field
+from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -58,13 +59,17 @@ QUESTIONS = (
 DAYS = QUESTIONS[-1].choices
 
 
+ANSWER_CHARS = 200
+
+
 class Answers(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     role: str = Field(default="", max_length=300)
     morning_at: time = time(7, 30)
     evening_at: time = time(21, 0)
-    goals: list[str] = Field(default=[], max_length=3)
-    people: list[str] = Field(default=[], max_length=5)
+    # Each one becomes a fact, and a goal an item whose title is in every chat prompt.
+    goals: list[Annotated[str, Field(max_length=ANSWER_CHARS)]] = Field(default=[], max_length=3)
+    people: list[Annotated[str, Field(max_length=ANSWER_CHARS)]] = Field(default=[], max_length=5)
     style: Style = "brief"
     weekly_day: str = "Sunday"
 
@@ -120,9 +125,19 @@ async def complete(
         "onboarded_at": now,
     }
     async with user_session(sessions, user_id) as db:
+        # One at a time: two posts at once (a retry after a lost answer, a second tap) each
+        # read no goals yet and both started the life model.
+        await db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended('onboarding:' || :u, 0))"),
+            {"u": str(user_id)},
+        )
+        first = not await db.scalar(
+            select(UserSettings.onboarded_at).where(UserSettings.user_id == user_id)
+        )
+        again = {k: v for k, v in settings.items() if first or k != "onboarded_at"}
         upsert = pg_insert(UserSettings).values(user_id=user_id, **settings)
         await db.execute(
-            upsert.on_conflict_do_update(index_elements=[UserSettings.user_id], set_=settings)
+            upsert.on_conflict_do_update(index_elements=[UserSettings.user_id], set_=again)
         )
         stored = 0
         for kind, subject, predicate, value in _facts(answers):
@@ -143,8 +158,9 @@ async def complete(
             outcome = await remember(db, keyring, user_id, candidate, actor="user")
             stored += outcome.action != "rejected"
         # The goals also start the life model (ADR 0024), except a personal one: item titles
-        # reach every chat prompt, so it stays a high-sensitivity fact only.
-        for goal in (g.strip() for g in answers.goals if g.strip()):
+        # reach every chat prompt, so it stays a high-sensitivity fact only. Redone, the
+        # answers update the facts, and the goals already there are not added twice.
+        for goal in (g.strip() for g in answers.goals if g.strip() and first):
             if not is_personal(goal):
                 await add_life_item(db, keyring, user_id, "goal", goal, now=now)
     today = now.astimezone(ZoneInfo(timezone)).date()

@@ -35,6 +35,7 @@ from pa_sakha_core.db.models import (
 )
 from pa_sakha_core.llm.registry import prompt_hash
 from pa_sakha_core.memory.gate import (
+    AREAS,
     SELF,
     TRUST_RANK,
     Candidate,
@@ -401,6 +402,11 @@ async def remember(
     same_slot = await load_facts(sealer, session, about=subject_id, predicate=c.predicate)
     for existing in same_slot:
         if normalize(existing.content.value) == normalize(c.value):
+            if actor == "user" and existing.row.status in ("pending", "conflict"):
+                # The person says the value that waits: that settles it, as a tap on its
+                # card does; held on, it stayed beside the value it was to replace.
+                await confirm(session, keyring, user_id, existing.row.id)
+                return Outcome("reinforced", existing.row.id, "active")
             return await _reinforce(sealer, session, existing, candidate, actor, now)
     replaced = candidate.replaces_predicate
     if replaced and normalize(replaced) != normalize(c.predicate):
@@ -408,9 +414,16 @@ async def remember(
         # 3.3): its value ends as one under the same predicate would, with the same trust rule.
         same_slot += await load_facts(sealer, session, about=subject_id, predicate=replaced)
     current = [f for f in same_slot if f.row.status == "active"]
+    if actor == "user" and candidate.single_valued and any(f.content.many for f in current):
+        # A slot that holds several values ("allergic to", "likes") takes one more the person
+        # says and replaces none of them: the chat tool and a correction write single values.
+        # A value read for them (a dump) still waits beside the one it would replace (A-62).
+        c = c.model_copy(update={"many": True})
+        candidate = with_fields(candidate, content=c, single_valued=False)
     if candidate.single_valued and current:
         old = max(current, key=lambda f: f.row.recorded_at)
         if TRUST_RANK[candidate.trust] >= TRUST_RANK[old.row.trust] and verdict.status == "active":
+            candidate = with_fields(candidate, content=kept_apart_as(old.content, c))
             fact_id = await _insert(
                 sealer, session, candidate, "active", subject_id, object_id, actor
             )
@@ -468,6 +481,16 @@ def agrees(held: str, said: str) -> bool:
     return x <= y or y <= x
 
 
+def kept_apart_as(held: FactContent, new: FactContent) -> FactContent:
+    """A value that takes the place of one held, and comes unfiled, keeps the area that one
+    was filed under: a rent read from a dump comes unfiled, and would otherwise go onto
+    core.md, in every prompt, where the money it replaced never was (ADR 0034). Its own
+    sensitivity stands: "lives with nobody" is not as private as the name it replaced."""
+    if new.domain in AREAS or held.domain not in AREAS:
+        return new
+    return new.model_copy(update={"domain": held.domain})
+
+
 async def _insert(
     sealer: Sealer, session: AsyncSession, candidate: Candidate, status: FactStatus,
     subject_id: UUID | None, object_id: UUID | None, actor: Actor,
@@ -523,7 +546,8 @@ async def confirm(session: AsyncSession, keyring: Keyring, user_id: UUID, fact_i
     """The user says a pending or conflicting fact is right; it becomes active and confirmed."""
     await one_writer(session, user_id)
     sealer = Sealer(session, keyring, user_id)
-    fact = await session.get(Fact, fact_id)
+    # Read again under the lock: a copy read before it may be one another writer changed.
+    fact = await session.get(Fact, fact_id, populate_existing=True)
     if fact is None or fact.status not in ("pending", "conflict"):
         return
     content = await sealer.open(FactContent, "facts", fact.id, fact.content)
@@ -551,8 +575,9 @@ async def correct(
     session: AsyncSession, keyring: Keyring, user_id: UUID, fact_id: UUID, value: str
 ) -> Outcome:
     """The user fixes a fact's value: the corrected value supersedes it at user trust."""
+    await one_writer(session, user_id)
     sealer = Sealer(session, keyring, user_id)
-    fact = await session.get(Fact, fact_id)
+    fact = await session.get(Fact, fact_id, populate_existing=True)
     if fact is None:
         return Outcome("rejected", None, None, "no such fact")
     content = await sealer.open(FactContent, "facts", fact.id, fact.content)
@@ -575,10 +600,11 @@ async def replace(
     remember, because the chat model used another predicate and nothing joined the two."""
     await one_writer(session, user_id)
     sealer = Sealer(session, keyring, user_id)
-    fact = await session.get(Fact, fact_id)
+    fact = await session.get(Fact, fact_id, populate_existing=True)
     if fact is None:
         return Outcome("rejected", None, None, "no such fact")
     content = await sealer.open(FactContent, "facts", fact.id, fact.content)
+    candidate = with_fields(candidate, content=kept_apart_as(content, candidate.content))
     outcome = await remember(session, keyring, user_id, candidate, actor="user")
     if outcome.fact_id is None or outcome.fact_id == fact.id or fact.status == "superseded":
         return outcome
@@ -614,7 +640,7 @@ async def relabel(
 async def forget(session: AsyncSession, user_id: UUID, fact_id: UUID) -> bool:
     """The user deletes a fact: the row and every version go (ADR 0021)."""
     await one_writer(session, user_id)
-    fact = await session.get(Fact, fact_id)
+    fact = await session.get(Fact, fact_id, populate_existing=True)
     if fact is None or fact.user_id != user_id:
         return False
     await session.delete(fact)  # versions cascade; links from older facts are set to null

@@ -5,6 +5,7 @@ from api_harness import Api
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_api.auth import PROVIDER
+from pa_sakha_api.routes.memory import NOT_KEPT
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
@@ -217,6 +218,13 @@ async def test_the_user_sees_confirms_corrects_and_explains(
         for f in g["facts"]
     ]
     assert "Lalitpur" in values and "Pokhara" not in values
+    # A value memory does not keep is refused as such, not as a fact that is not there.
+    lalitpur = fixed.json()["id"]
+    chatter = await api.client.patch(
+        f"/v1/memory/facts/{lalitpur}", headers=headers, json={"value": "home as the topic"}
+    )
+    assert chatter.status_code == 422, chatter.text
+    assert chatter.json()["detail"] == NOT_KEPT
 
     likes = next(f for g in body["groups"] for f in g["facts"] if f["predicate"] == "likes")
     explained = (

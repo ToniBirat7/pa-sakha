@@ -4631,14 +4631,12 @@ export interface operations {
                     "application/json": components["schemas"]["FactView"];
                 };
             };
-            /** @description Validation Error */
+            /** @description The new value is not one memory keeps */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
+                content?: never;
             };
         };
     };

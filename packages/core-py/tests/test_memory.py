@@ -15,6 +15,7 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Fact, FactKind, FactVersion, Trust
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.memory.gate import Candidate, FactContent, gate
+from pa_sakha_core.memory.pages import draft_pages
 from pa_sakha_core.memory.retrieve import retrieve
 from pa_sakha_core.memory.store import Sealer, confirm, correct, forget, load_facts, remember
 
@@ -882,3 +883,62 @@ async def test_a_denial_or_more_words_never_pass_for_the_same_fact(
     facts = await _facts(sessions, keyring, user)
     assert facts["allergic to peanuts"] == ("active", "user_direct")
     assert facts["allergic to peanuts and shellfish"][0] == "pending"
+
+
+async def _said(sessions: Sessions, keyring: Keyring, user: UUID, candidate: Candidate) -> Any:
+    """What the person says in chat: `remember_fact` writes it as the person's own."""
+    async with user_session(sessions, user) as session:
+        return await remember(session, keyring, user, candidate, actor="user", now=NOW)
+
+
+async def test_one_more_value_of_a_slot_that_holds_several_replaces_none(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """The chat tool and a correction write single values: in "allergic to" or "likes" that
+    took the place of the newest value held, and an allergy left retrieval unseen."""
+    user = await _user(sessions, keyring)
+    await _said(sessions, keyring, user, _c("me", "allergic to", "peanuts", single_valued=False))
+    await _said(sessions, keyring, user, _c("me", "allergic to", "shellfish"))
+    liked = [
+        await _said(sessions, keyring, user, _c("me", "likes", v, single_valued=False))
+        for v in ("dal bhat", "chess")
+    ]
+    async with user_session(sessions, user) as session:
+        await correct(session, keyring, user, liked[0].fact_id, "momo")
+    facts = await _facts(sessions, keyring, user)
+    assert {v: s for v, (s, _) in facts.items()} == {
+        "peanuts": "active",
+        "shellfish": "active",
+        "dal bhat": "superseded",
+        "chess": "active",
+        "momo": "active",
+    }
+
+
+async def test_the_persons_own_word_settles_the_value_that_waits(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await _user(sessions, keyring)
+    await _said(sessions, keyring, user, _c("me", "lives in", "Kathmandu"))
+    weaker = _c("me", "lives in", "Pokhara", trust="inferred", confidence=0.95)
+    assert (await _remember(sessions, keyring, user, weaker)).action == "conflict"
+    settled = await _said(sessions, keyring, user, _c("me", "lives in", "Pokhara"))
+    assert settled.status == "active"
+    facts = await _facts(sessions, keyring, user)
+    assert (facts["Kathmandu"][0], facts["Pokhara"][0]) == ("superseded", "active")
+
+
+async def test_a_value_that_replaces_a_filed_one_stays_where_it_was_filed(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """A dump's facts come unfiled: a new rent went onto core.md, in every prompt, where the
+    rent it replaced, filed under money, never was (ADR 0034)."""
+    user = await _user(sessions, keyring)
+    old = _c("me", "rent", "Rs 18000", trust="inferred", confidence=0.95, domain="money")
+    await _remember(sessions, keyring, user, old)
+    new = _c("me", "rent", "Rs 20000", trust="inferred", confidence=0.95)
+    await _remember(sessions, keyring, user, new)
+    async with user_session(sessions, user) as session:
+        (rent,) = await load_facts(Sealer(session, keyring, user), session, ("active",))
+    assert (rent.content.value, rent.content.domain) == ("Rs 20000", "money")
+    assert draft_pages([rent], {}, NOW) == []

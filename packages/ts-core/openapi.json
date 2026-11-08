@@ -109,6 +109,7 @@
           "goals": {
             "default": [],
             "items": {
+              "maxLength": 200,
               "type": "string"
             },
             "maxItems": 3,
@@ -130,6 +131,7 @@
           "people": {
             "default": [],
             "items": {
+              "maxLength": 200,
               "type": "string"
             },
             "maxItems": 5,
@@ -6272,14 +6274,7 @@
             "description": "Successful Response"
           },
           "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
+            "description": "The new value is not one memory keeps"
           }
         },
         "summary": "Correct Fact",

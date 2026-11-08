@@ -187,3 +187,29 @@ Three more read-only reviews: uploaded files, links and pictures; the guard, app
 | P22 | A picture not read within a day was never read, and the documents tool still said it would be | done: past the day the turn is told it could not be read, and that sending it again tries again |
 | P23 | The desktop pill held its session lock while it sent what it kept, so a hung API kept a new capture busy for a minute | done: a capture is written down before anything is waited on, the outbox has its own lock, and the session is held only to get a token |
 | P24 | The desktop capability grants all of `core:default`, more than the pill uses | open: wants a run of the pill to check what it needs |
+
+## Review of 2026-11-09, at dawn: memory's writes, onboarding and settings
+
+Two more read-only reviews: how a fact is written, settled, corrected and filed; onboarding, settings, reminders and Tell the team.
+17 findings, each reproduced in a test on the code before the fix where it was fixed, and an 18th the gate found at 04:00.
+
+| # | What | State |
+|---|---|---|
+| W1 | The person saying the value a card waited on held it on as pending, beside the value it was to replace | done: their own word settles it, as a tap on the card does |
+| W2 | A new allergy said in chat replaced the others: the chat tool writes single values, so the slot's other values were superseded | done: a slot that holds several values takes one more the person says and replaces none; a value read from a dump still waits beside the one it would replace (A-62), as the web's end-to-end test holds |
+| W3 | A dump's new rent came unfiled and went onto core.md, in every prompt, where the money value it replaced never was (ADR 0034) | done: a value that replaces a filed one keeps its area; its own sensitivity stands |
+| W4 | Confirm, correct, replace and forget read the fact from the session's copy, read before memory's lock, and correct took no lock at all | done: each takes the lock first and reads the row again |
+| W5 | Forgetting a fact leaves its value in the words of a confirm card that named it | open: the card's text is sealed history; removing it needs a branch in `erasures.replay_items` |
+| W6 | A life area's page can serve a line whose fact ended until the page is next compiled | open: the triggers drop pages on a change to the fact, not on a fact that ends by time; low |
+| W7 | A dump's sorting took memory's lock only when it first wrote a fact, so a chat turn beside it made the same new person twice | done: the sorting takes the lock before its first item |
+| W8 | A correction the gate refused answered 404, as if the fact were gone | done: 422 with the reason, the fact as it was |
+| W9 | Some reads open every sealed message of a person's history (the export, the dogfood count) | open: correct and bounded by one person; to measure at 20,000 messages |
+| W10 | A fact the chat model files under "other" counts as filed, so W3 keeps it off its area | open: a change to the tool's schema, which the pinned hashes hold; with the next tool change |
+| W11 | Onboarding posted twice (a retry after a lost answer, a second tap) put every goal into the life model twice, and moved `onboarded_at` | done: one at a time under a lock; redone, it updates the facts and settings and adds no goal twice |
+| W12 | Phone notifications are timed in the device's zone, not the one in Settings | open: Hermes' `Intl` zones need a device run to check |
+| W13 | A reminder whose time passed while the API was down is not caught up | open: the reminder sweep runs on the hour; wants a catch-up window and a test with a stopped API |
+| W14 | A goal or a person in onboarding had no length limit, and a goal's title is in every chat prompt | done: 200 characters each |
+| W15 | The inbox list has no page size | open: one person's own cards; with the inbox's next change |
+| W16 | `may_nudge` is written but nothing reads it | open: the nudges it was for are not built; left for them |
+| W17 | `beta feedback` lost every note it had already marked read when one note could not be opened, and a burst of notes all counted the same nine | done: each note opens on its own and one that fails stays unread, logged by its error's type alone; a lock before the day's count |
+| W18 | A night whose data cannot be opened (keys gone) was tried twice more, 30 s apart, each holding one of memory's eight slots, so eight such nights stopped every capture's sorting behind them | done: given up at once, as rituals, reminders and the calendar already were |

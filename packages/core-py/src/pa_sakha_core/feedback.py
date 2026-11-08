@@ -5,6 +5,7 @@ key, no model ever sees it, and only `python -m pa_sakha_core.beta feedback` ope
 marks it read. The reporting role sees when a note was sent and read, never its words.
 """
 
+import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID, uuid7
@@ -17,6 +18,8 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import TeamNote
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.memory.store import Sealer
+
+log = logging.getLogger(__name__)
 
 MAX_CHARS = 2000
 PER_DAY = 10  # a person's notes in any 24 hours; enough to tell, too few to flood
@@ -36,6 +39,11 @@ async def send(
     words = words.strip()
     if not words:
         raise ValueError("a note needs words")
+    # Counted one send at a time, or a burst of taps all counted the same nine.
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended('team_notes:' || :u, 0))"),
+        {"u": str(user_id)},
+    )
     sent = await session.scalar(
         select(func.count())
         .select_from(TeamNote)
@@ -81,20 +89,34 @@ async def unread(
         ).all()
     notes: list[Note] = []
     for note_id, user_id in waiting:
-        async with user_session(sessions, user_id) as session:
-            row = await session.scalar(
-                update(TeamNote)
-                .where(TeamNote.id == note_id, TeamNote.read_at.is_(None))
-                .values(read_at=func.now())
-                .returning(TeamNote)
-            )
-            if row is None:  # read by another run meanwhile, or the account is gone
-                continue
-            opened = await Sealer(session, keyring, user_id).open(
-                NoteContent, "team_notes", row.id, row.content
-            )
-            notes.append(Note(row.id, user_id, row.created_at, opened.text))
+        # One note that cannot be opened stays unread alone: raising here lost every note
+        # already marked read in this run before anyone saw it.
+        try:
+            note = await _open_one(sessions, keyring, note_id, user_id)
+        except Exception as error:
+            log.warning("a team note could not be opened: %s", type(error).__name__)
+            continue
+        if note is not None:
+            notes.append(note)
     return notes
+
+
+async def _open_one(
+    sessions: async_sessionmaker[AsyncSession], keyring: Keyring, note_id: UUID, user_id: UUID
+) -> Note | None:
+    async with user_session(sessions, user_id) as session:
+        row = await session.scalar(
+            update(TeamNote)
+            .where(TeamNote.id == note_id, TeamNote.read_at.is_(None))
+            .values(read_at=func.now())
+            .returning(TeamNote)
+        )
+        if row is None:  # read by another run meanwhile, or the account is gone
+            return None
+        opened = await Sealer(session, keyring, user_id).open(
+            NoteContent, "team_notes", row.id, row.content
+        )
+        return Note(row.id, user_id, row.created_at, opened.text)
 
 
 async def reports(reporting: AsyncEngine) -> list[Report]:

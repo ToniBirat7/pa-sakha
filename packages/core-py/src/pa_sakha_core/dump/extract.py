@@ -64,6 +64,7 @@ from pa_sakha_core.memory.store import (
     Sealer,
     current_writer,
     load_facts,
+    one_writer,
     remember,
     resolve_entity,
     written_by,
@@ -864,6 +865,9 @@ async def _apply(
     sorted_out = sort_output(out, text, zone, titles, said_on=said_on)
     counts = dict.fromkeys(COUNTS, 0)
     counts["dropped"] = sorted_out.dropped
+    # Memory's one writer from the start: the items name people, made or given aliases
+    # below, and a chat turn beside this sorting made the same new person twice.
+    await one_writer(session, user_id)
     sealer = Sealer(session, keyring, user_id)
     # A person's name in other scripts, only for names the dump itself says (ADR 0024).
     known = {normalize(p.name): tuple(a for a in p.aliases if a.strip())[:4]

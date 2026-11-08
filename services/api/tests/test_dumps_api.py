@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid7
 from zoneinfo import ZoneInfo
 
 import httpx2
@@ -646,6 +646,24 @@ async def test_a_ritual_for_shredded_keys_fails_at_once_without_retrying(
     monkeypatch.setattr(workflows, "run_ritual", counted)
     assert await make_ritual(str(user), "morning", day) is False
     assert tries == 1  # counted, not timed: a slow machine cannot fail or pass this for it
+
+
+async def test_a_night_that_cannot_open_the_data_fails_at_once(
+    dumps: DumpApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Eight nights retried 30 s apart on an account whose data cannot be opened held every
+    memory slot, and a capture's sorting waited behind them (the gate at 04:00, 2026-11-09)."""
+    del dumps  # the workflows' dependencies
+    tries = 0
+
+    async def unreadable(*args: Any, **kwargs: Any) -> Any:
+        nonlocal tries
+        tries += 1
+        raise DecryptionError
+
+    monkeypatch.setattr(workflows, "consolidate", unreadable)
+    assert await workflows.run_night(str(uuid7()), "2026-11-09") is False
+    assert tries == 1
 
 
 async def test_a_plan_queued_twice_leaves_one_task_row(dumps: DumpApi) -> None:

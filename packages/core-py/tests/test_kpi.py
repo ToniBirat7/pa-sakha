@@ -1,6 +1,7 @@
 """The KPI report (#48) and the reporting role and spend roll-up (#71), in a database of their
 own, since the report counts every user."""
 
+import asyncio
 import os
 from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime, timedelta
@@ -463,6 +464,44 @@ async def test_the_beta_roster_reads_devices_and_use_but_no_hash(db: Db, keyring
         async with db.reporting.connect() as connection:
             with pytest.raises(ProgrammingError, match="permission denied"):
                 await connection.execute(text(f"SELECT {column} FROM sign_ins LIMIT 1"))
+
+
+async def test_a_note_that_cannot_be_opened_stays_unread_alone(db: Db, keyring: Keyring) -> None:
+    from pa_sakha_core import feedback
+
+    broken, fine = await _user(db, keyring, None, NOW), await _user(db, keyring, None, NOW)
+    for user in (broken, fine):
+        async with user_session(db.sessions, user) as session:
+            await feedback.send(session, keyring, user, "the evening card was late", NOW)
+    async with db.owner.begin() as connection:
+        await connection.execute(
+            text("UPDATE team_notes SET content = 'not sealed' WHERE user_id = :u"), {"u": broken}
+        )
+    opened = await feedback.unread(db.reporting, db.sessions, keyring)
+    assert fine in {n.user_id for n in opened} and broken not in {n.user_id for n in opened}
+    async with db.owner.connect() as connection:
+        waiting = await connection.scalar(
+            text("SELECT count(*) FROM team_notes WHERE user_id = :u AND read_at IS NULL"),
+            {"u": broken},
+        )
+    assert waiting == 1
+
+
+async def test_notes_sent_at_once_still_stop_at_the_days_cap(db: Db, keyring: Keyring) -> None:
+    from pa_sakha_core import feedback
+
+    user = await _user(db, keyring, None, NOW)
+
+    async def one() -> bool:
+        try:
+            async with user_session(db.sessions, user) as session:
+                await feedback.send(session, keyring, user, "again", NOW)
+        except feedback.TooManyNotesError:
+            return False
+        return True
+
+    sent = await asyncio.gather(*(one() for _ in range(feedback.PER_DAY + 4)))
+    assert sum(sent) == feedback.PER_DAY
 
 
 async def test_notes_for_the_team_open_once_and_only_by_hand(db: Db, keyring: Keyring) -> None:

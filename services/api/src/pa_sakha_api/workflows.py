@@ -491,6 +491,10 @@ async def run_night(user_id: str, day: str) -> bool:
     deps = _get()
     try:
         run = await consolidate(deps.sessions, deps.keyring, UUID(user_id), date.fromisoformat(day))
+    except PERMANENT:
+        # The account's keys are gone: two more tries 30 s apart held a memory slot each,
+        # and eight such nights at once stopped every capture's sorting behind them.
+        return False
     except Exception as exc:
         raise StepError(type(exc).__name__) from None
     return run is not None

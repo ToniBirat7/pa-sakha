@@ -217,7 +217,16 @@ async def confirm_fact(
         await confirm(session, keyring, principal.user_id, fact_id)
 
 
-@router.patch("/v1/memory/facts/{fact_id}")
+# Shown as it is by both apps; the gate's own reason is for the code, not the person.
+NOT_KEPT = (
+    "That reads as part of the conversation, not a fact about you, so the fact stays as it was."
+)
+
+
+@router.patch(
+    "/v1/memory/facts/{fact_id}",
+    responses={422: {"description": "The new value is not one memory keeps"}},
+)
 async def correct_fact(
     fact_id: UUID,
     body: CorrectionIn,
@@ -228,8 +237,10 @@ async def correct_fact(
     """The corrected value becomes a new fact at user trust; the old one is superseded."""
     async with user_session(sessions, principal.user_id) as session:
         outcome = await correct(session, keyring, principal.user_id, fact_id, body.value)
-        if outcome.fact_id is None:
+        if outcome.fact_id is None and outcome.reason == "no such fact":
             raise _missing("fact")
+        if outcome.fact_id is None:  # the gate refused the value: the fact is as it was
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, NOT_KEPT)
         view = await fact_view(session, keyring, principal.user_id, outcome.fact_id)
     assert view is not None  # written in this transaction
     return view
