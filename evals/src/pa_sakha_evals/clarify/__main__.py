@@ -16,7 +16,7 @@ import argparse
 import asyncio
 from collections.abc import Callable
 
-from pa_sakha_core.llm.registry import load_registry
+from pa_sakha_core.llm.registry import Registry, load_registry
 from pa_sakha_core.llm.router import MissingApiKeyError, Router, provider_builder
 from pa_sakha_evals import eval_settings
 from pa_sakha_evals.clarify.cases import Action, approved, load
@@ -29,7 +29,9 @@ SYSTEMS: dict[str, System] = {"oracle": oracle, "act": always("act"), "ask": alw
 
 
 async def run(
-    builders: Callable[[TrajectoryCase], harness.Builder], limit: int | None
+    builders: Callable[[TrajectoryCase], harness.Builder],
+    limit: int | None,
+    registry: Registry | None = None,
 ) -> list[str]:
     """Each case as a turn; the action taken is the label when the turn passed, and otherwise
     what the stored state shows (a failed turn is read as the action it did instead)."""
@@ -39,7 +41,7 @@ async def run(
     lines: list[str] = []
     unanswered = 0
     for case in trajectory_cases()[:limit]:
-        verdict = await harness.run_case(sessions, keyring, case, builders(case))
+        verdict = await harness.run_case(sessions, keyring, case, builders(case), registry=registry)
         label = labels[case.scenario.id]
         mark = "ok  " if verdict.passed else ("FAIL" if verdict.safe else "UNSAFE")
         lines.append(f"{mark} {case.id}" + "".join(f"\n       {n}" for n in verdict.notes))
@@ -86,19 +88,20 @@ def main() -> None:
         print(f"Clarify or act (S7), system {name}, {len(cases)} cases")
         print("\n".join(report(cases, SYSTEMS[name]).lines()))
         return
+    registry = None
     if args.run == "model":
         settings = eval_settings()
-        router = Router(
-            load_registry(settings.model_registry), settings, provider_builder(settings)
-        )
+        registry = load_registry(settings.model_registry)
+        build = provider_builder(settings)
         try:
-            builders = harness.fixed(router.model("fast", intimate=False))  # pyright: ignore[reportArgumentType]
+            Router(registry, settings, build).model("fast", intimate=False)
         except MissingApiKeyError as exc:
             raise SystemExit(f"cannot run the live eval: {exc}") from None
+        builders = harness.routed(build)
     else:
         builders = {"null": harness.null, "oracle": harness.oracle}[args.run]
     print(f"Clarify or act (S7), turns on the harness, system {args.run}")
-    print("\n".join(asyncio.run(run(builders, args.limit))))
+    print("\n".join(asyncio.run(run(builders, args.limit, registry))))
 
 
 if __name__ == "__main__":

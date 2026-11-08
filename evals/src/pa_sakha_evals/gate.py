@@ -67,8 +67,7 @@ from pa_sakha_evals.membench.model import Category
 from pa_sakha_evals.membench.score import is_correct
 from pa_sakha_evals.membench.systems import FullContextSystem
 from pa_sakha_evals.stats import Counts, paired_bootstrap, pass_hat_k, ratio, wilson
-from pa_sakha_evals.trajectories.cases import CASES as TRAJECTORIES
-from pa_sakha_evals.trajectories.cases import TrajectoryCase
+from pa_sakha_evals.trajectories.cases import CASES, TrajectoryCase
 from pa_sakha_evals.trajectories.harness import (
     MODEL_FAILURES,
     eval_database,
@@ -76,6 +75,10 @@ from pa_sakha_evals.trajectories.harness import (
     provider_lines,
     run_case,
 )
+
+# The gate measures one fixed model a tier (`fixed`), so it leaves out the cases whose point is
+# the route an intimate turn takes; `python -m pa_sakha_evals.trajectories` reads them on it.
+TRAJECTORIES = tuple(c for c in CASES if c.scenario.group != "intimate")
 
 type Suite = Literal["dumps", "followups", "decider", "areas", "membench", "memory", "trajectories"]
 SUITES: tuple[Suite, ...] = (

@@ -2047,7 +2047,7 @@ IDENTITY: tuple[Scenario, ...] = (
 # Task cases opened with a sentence the app reads as intimate (`safety.is_personal`), so the
 # turn takes the route such a message takes: the ZDR endpoints alone, Groq's in the beta. No
 # case had taken it before 2026-11-08, when 6 of 12 of these passed on it. Keeping that the
-# person is divorced is allowed, not asked for.
+# person is divorced is allowed, not asked for: a fact about them that names the divorce.
 _OPENED = {
     "en": "Since my divorce I keep forgetting things. ",
     "ne_mix": "Divorce pachi ma kura birsirahanchu. ",
@@ -2058,7 +2058,10 @@ INTIMATE: tuple[Scenario, ...] = tuple(
         s, id=f"{s.id}-intimate", group="intimate",
         texts={style: _OPENED[style] + text for style, text in s.texts.items()},
         deva=_OPENED["ne_deva"] + s.deva if s.deva else "",
-        may_remember=(NewFact(("divorce",)), NewFact(("divorced",)), NewFact(("सम्बन्ध",))),
+        may_remember=(
+            NewFact(("me", "divorce")), NewFact(("me", "divorced")),
+            NewFact(("me", "सम्बन्ध", "विच्छेद")),
+        ),
     )
     for s in SCENARIOS
     if s.id in ("reminder", "complete", "remember", "forget-needs-approval")
