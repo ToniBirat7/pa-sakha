@@ -421,6 +421,18 @@ async def test_reminders_fire_once_per_due_time(sessions: Sessions, keyring: Key
     assert await _messages(sessions, user) == ["reminder", "reminder"]
 
 
+def test_a_reminder_found_late_says_the_time_it_was_for() -> None:
+    """Found after the host slept: "Reminder: call the bank" at 21:00 read as due now."""
+    from uuid import uuid4
+
+    from pa_sakha_core.rituals import DueReminder, _late  # pyright: ignore[reportPrivateUsage]
+
+    due = DueReminder(uuid4(), uuid4(), _at("09:00"), "Asia/Kathmandu")
+    assert _late(due, _at("09:10")) == ""
+    assert _late(due, _at("21:00")) == ", for 09:00"
+    assert _late(due, _at("+1 08:00")) == f", for {DAY.day} {DAY:%b} 09:00"
+
+
 async def test_unsolicited_nudges_respect_budget_quiet_hours_and_mutes(
     sessions: Sessions, keyring: Keyring
 ) -> None:

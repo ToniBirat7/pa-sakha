@@ -72,7 +72,9 @@ async def test_settings_rituals_items_and_nudge_feedback(
     assert await deliver_reminder(sessions, keyring, due)
     messages = (await api.client.get("/v1/chat", headers=headers)).json()
     reminder = next(m for m in messages if m["kind"] == "reminder")
-    assert reminder["text"] == "Reminder: Renew the bus pass" and reminder["nudge_id"]
+    # Months late, it says the time it was for.
+    assert reminder["text"] == "Reminder, for 5 Jan 08:00: Renew the bus pass"
+    assert reminder["nudge_id"]
     muted = await api.client.post(
         f"/v1/nudges/{reminder['nudge_id']}", headers=headers, json={"outcome": "muted"}
     )

@@ -628,6 +628,20 @@ async def due_reminders(sessions: async_sessionmaker[AsyncSession]) -> list[DueR
         return [DueReminder(*row) for row in rows]
 
 
+# A reminder found after its time (the host was asleep or down) says the time it was for:
+# "Reminder: call the bank" at 21:00 for a call due at 09:00 read as one due now.
+LATE_AFTER = timedelta(minutes=15)
+
+
+def _late(due: DueReminder, now: datetime) -> str:
+    if now - due.remind_at <= LATE_AFTER:
+        return ""
+    zone = ZoneInfo(due.timezone)
+    was = due.remind_at.astimezone(zone)
+    when = f"{was:%H:%M}" if was.date() == now.astimezone(zone).date() else f"{was:%-d %b %H:%M}"
+    return f", for {when}"
+
+
 async def deliver_reminder(
     sessions: async_sessionmaker[AsyncSession],
     keyring: Keyring,
@@ -658,7 +672,7 @@ async def deliver_reminder(
             return False
         sealer = Sealer(db, keyring, due.user_id)
         content = await sealer.open(ItemContent, "items", item.id, item.content)
-        said = f"Reminder: {content.title}"
+        said = f"Reminder{_late(due, now)}: {content.title}"
         await post_message(db, sealer, due.user_id, REMINDER, said, now, claimed)
     return True
 

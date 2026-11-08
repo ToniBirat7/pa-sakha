@@ -207,7 +207,7 @@ Two more read-only reviews: how a fact is written, settled, corrected and filed;
 | W10 | A fact the chat model files under "other" counts as filed, so W3 keeps it off its area | open: a change to the tool's schema, which the pinned hashes hold; with the next tool change |
 | W11 | Onboarding posted twice (a retry after a lost answer, a second tap) put every goal into the life model twice, and moved `onboarded_at` | done: one at a time under a lock; redone, it updates the facts and settings and adds no goal twice |
 | W12 | Phone notifications are timed in the device's zone, not the one in Settings | open: Hermes' `Intl` zones need a device run to check |
-| W13 | A reminder whose time passed while the API was down is not caught up | open: the reminder sweep runs on the hour; wants a catch-up window and a test with a stopped API |
+| W13 | A reminder whose time passed while the API was down (the laptop asleep) came as if due now | done: read again, the sweep does catch it up (`due_reminders()` has no lower bound); one found more than 15 minutes late now says the time it was for |
 | W14 | A goal or a person in onboarding had no length limit, and a goal's title is in every chat prompt | done: 200 characters each |
 | W15 | The inbox list has no page size | open: one person's own cards; with the inbox's next change |
 | W16 | `may_nudge` is written but nothing reads it | open: the nudges it was for are not built; left for them |
