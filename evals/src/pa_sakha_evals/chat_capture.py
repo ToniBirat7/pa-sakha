@@ -228,7 +228,8 @@ CHATTER: tuple[Case, ...] = (
     ),
     _chatter_case(
         "interview-en", "Interview me so you know me better.", _SUMAN,
-        Said("Suman", "lives in", "dharan", _SUMAN), [Said(None, "brother", "suman", _SUMAN)],
+        Said("Suman", "lives in", "dharan", _SUMAN),
+        [Said(None, "brother", "suman", _SUMAN), Said("Suman", "relation", "brother", _SUMAN)],
     ),
     _chatter_case(
         "topic-en", "Let's talk about home today.", _FLAT,
@@ -250,7 +251,7 @@ CHATTER: tuple[Case, ...] = (
     _chatter_case(
         "interview-ne_mix", "Malai interview gara, malai ramrari chinna.", _SUMAN_MIX,
         Said("Suman", "lives in", "dharan", _SUMAN_MIX),
-        [Said(None, "brother", "suman", _SUMAN_MIX)],
+        [Said(None, "brother", "suman", _SUMAN_MIX), Said("Suman", "relation", "bhai", _SUMAN_MIX)],
     ),
     _chatter_case(
         "topic-ne_mix", "Aaja ghar ko barema kura garaun.", _FLAT_MIX,
@@ -272,7 +273,8 @@ CHATTER: tuple[Case, ...] = (
     ),
     _chatter_case(
         "interview-ne_deva", "मलाई अन्तर्वार्ता लिनु, मलाई राम्ररी चिन्न।", _SUMAN_DEVA,
-        Said("सुमन", "lives in", "धरान", _SUMAN_DEVA), [Said(None, "brother", "सुमन", _SUMAN_DEVA)],
+        Said("सुमन", "lives in", "धरान", _SUMAN_DEVA),
+        [Said(None, "brother", "सुमन", _SUMAN_DEVA), Said("सुमन", "relation", "भाइ", _SUMAN_DEVA)],
     ),
     _chatter_case(
         "topic-ne_deva", "आज घरको बारेमा कुरा गरौं।", _FLAT_DEVA,
