@@ -413,7 +413,14 @@ async def remember(
             )
             return Outcome("superseded", fact_id, "active")
         if agrees(old.content.value, c.value):  # the same thing in more or fewer words
-            return await _reinforce(sealer, session, old, candidate, actor, now)
+            if set(normalize(c.value).split()) <= set(normalize(old.content.value).split()):
+                return await _reinforce(sealer, session, old, candidate, actor, now)
+            # It says more ("peanuts and shellfish" over "peanuts"): nothing lost, and no
+            # conflict either; it waits to be confirmed, which supersedes the one held.
+            fact_id = await _insert(
+                sealer, session, candidate, "pending", subject_id, object_id, actor
+            )
+            return Outcome("added", fact_id, "pending", "says more than the fact held")
         fact_id = await _insert(
             sealer, session, candidate, "conflict", subject_id, object_id, actor
         )
@@ -425,11 +432,14 @@ async def remember(
 
 
 # Words that turn a value against what is held: never read as agreement ("not in Pokhara any
-# more" holds every word of "Pokhara").
+# more" holds every word of "Pokhara"). `normalize` parts "don't" into "don" and "t".
 _DENIAL = frozenset(
-    "not no never longer anymore former ex used stopped quit left moved hoina haina chaina "
-    "chhaina hoena nai होइन हैन छैन नभएको पहिले पूर्व छोडे छोडेँ".split()
+    "not no never longer anymore former ex used stopped quit left moved t cannot nor without "
+    "hoina haina chaina chhaina xaina hoena nai na होइन हैन छैन नभएको पहिले पूर्व छोडे छोडेँ".split()
 )
+# Nepali says no in the verb: "basdina", "mandaina", "garinna", "बस्दिनँ", "पर्दैन".
+_DENYING_ENDS = ("aina", "ainan", "dina", "dinna", "daina", "inna", "unna", "दैन", "दैनन्", "छैन",
+                 "छैनन्", "दिनँ", "दिन्न", "न्न", "होइन", "हैन")  # fmt: skip
 
 
 def agrees(held: str, said: str) -> bool:
@@ -438,11 +448,12 @@ def agrees(held: str, said: str) -> bool:
     2026-11-08: "playing the madal on weekends" read from the sitting where the person had
     said "playing the madal" was held again in conflict."""
     x, y = set(normalize(held).split()), set(normalize(said).split())
-    if not x or not y or (x | y) & _DENIAL:
+    if not x or not y or (x | y) & _DENIAL or any(w.endswith(_DENYING_ENDS) for w in x | y):
         return False
-    if {int(n) for n in re.findall(r"\d+", held.replace(",", ""))} != {
-        int(n) for n in re.findall(r"\d+", said.replace(",", ""))
-    }:
+    # Bounded runs, so thousands of digits never reach `int` (it refuses over 4,300).
+    if set(re.findall(r"\d{1,15}", held.replace(",", ""))) != set(
+        re.findall(r"\d{1,15}", said.replace(",", ""))
+    ):
         return False
     return x <= y or y <= x
 

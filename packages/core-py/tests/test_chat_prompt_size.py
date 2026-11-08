@@ -31,8 +31,10 @@ Sessions = async_sessionmaker[AsyncSession]
 # Raise it only with the reason, in the change that needs it. 2026-11-07: the `read_page` tool
 # (step 2.4 of the evening replan), its schema naming the seven areas: 16,550 for 18 tools.
 # The same day, `research` (step 4.0) and its instruction paragraph: 17,340 for 19 tools;
-# then `read_link` (step 4.0c) and its sentence: 17,792 for 20 tools.
-FIXED_CHARS = 17_850
+# then `read_link` (step 4.0c) and its sentence: 17,792 for 20 tools. 2026-11-08: the rule that
+# a correction the person states is stored and not asked about, with its phrasings in three
+# scripts (`correct` 8 of 12 to 12 of 12 on the chat model, progress log item 64): 18,173.
+FIXED_CHARS = 18_200
 
 
 async def test_the_fixed_part_of_a_chat_request_stays_under_its_limit(

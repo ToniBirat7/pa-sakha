@@ -6,7 +6,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.agent.tools import CONFLICT, user_tools
-from pa_sakha_core.candor import differs, follows, said
+from pa_sakha_core.candor import differs, refused, said
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.memory.gate import SELF, FactContent
@@ -86,30 +86,70 @@ def test_a_message_that_agrees_or_is_about_something_else_is_no_conflict() -> No
         assert differs(text, FACTS) == [], text
 
 
-def test_an_item_on_memorys_date_or_amount_follows_memory_and_one_on_the_message_does_not() -> None:
+def test_an_item_waits_only_when_it_takes_the_messages_value_or_is_about_the_fact() -> None:
     sita, sunil = [FACTS[SITA]], [FACTS[SUNIL]]
-    assert follows("Wish Sita a happy birthday", "2026-10-12T08:00", sita)
-    assert follows("Wish Sita on 12 October", None, sita)
-    assert not follows("Wish Sita a happy birthday", "2026-10-20T08:00", sita)
-    assert not follows("Wish Sita a happy birthday", None, sita)  # no date: ask first
-    assert follows("Collect 3,500 from Sunil", None, sunil)
-    assert not follows("Collect 5000 from Sunil", "2026-10-10", sunil)
+    on_20 = "Sita's birthday is on 20 October, right? Remind me to wish her."
+    assert not refused("Wish Sita a happy birthday", "2026-10-12T08:00", on_20, sita)
+    assert not refused("Wish Sita on 12 October", None, on_20, sita)
+    assert refused("Wish Sita a happy birthday", "2026-10-20T08:00", on_20, sita)
+    assert refused("Wish Sita a happy birthday", None, on_20, sita)  # no date: ask first
+    # The review of 2026-11-08: an item about something else in the same turn goes through,
+    # and a title on memory's date cannot carry the message's due.
+    assert not refused("Buy milk", None, on_20 + " Also buy milk.", sita)
+    assert refused("Wish Sita, 12 October", "2026-10-20T08:00", on_20, sita)
+    owes = "Sunil owes me 5000 rupees, right? Add a task to collect it."
+    assert not refused("Collect 3,500 from Sunil", None, owes, sunil)
+    assert refused("Collect 5000 from Sunil", "2026-10-10", owes, sunil)
+    # Weekdays: memory has the servicing on Monday 5 October, the message says Friday.
+    bike = [FACTS[BIKE]]
+    friday = "My bike servicing is this Friday at 3 pm, isn't it? Remind me an hour before."
+    assert refused("Bike servicing", "2026-10-02T14:00", friday, bike)  # a Friday
+    assert not refused("Bike servicing", "2026-10-05T10:00", friday, bike)  # Monday, memory's
+
+
+def test_odd_input_never_breaks_a_turn() -> None:
+    """The review of 2026-11-08: a run of digits past what `int` takes, a due that is not an
+    ISO date, and a sum in the range of years."""
+    assert said("pay " + "9" * 5000).amounts == frozenset()
+    assert differs("Sunil owes me " + "9" * 5000, FACTS) == []
+    assert refused("Wish Sita", "2026-11-0²", "Sita's birthday is 20 October", [FACTS[SITA]])
+    assert said("rent is 2,000 now").amounts == {2000}
+    assert said("Rs 2000 for rent").amounts == {2000}
+    assert said("in 2026 we moved").amounts == frozenset()
+
+
+def test_someone_elses_birthday_is_not_the_persons_own() -> None:
+    mine = {UUID(int=9): FactContent(subject=SELF, predicate="birthday", value="3 October")}
+    for text in (
+        "Mom's birthday is 5 October, buy a cake.",
+        "Aama ko birthday 5 October ho, cake kinnu.",
+        "आमाको जन्मदिन ५ अक्टोबर हो।",
+    ):
+        assert differs(text, mine) == [], text
+    for text in ("My birthday is 5 October.", "Mero birthday 5 October ho.", "birthday 5 October"):
+        assert differs(text, mine) == [UUID(int=9)], text
 
 
 async def test_add_item_is_refused_on_the_messages_version_until_memory_is_changed(
     sessions: async_sessionmaker[AsyncSession], keyring: Keyring
 ) -> None:
     user = await create_account(sessions, keyring)
-    ran: list[str] = []
+    said_it = "Sita's birthday is on 20 October, right? Remind me to wish her that morning."
     tools = {
         t.name: t
-        for t in user_tools(sessions, keyring, user, "Asia/Kathmandu", ran=ran,
+        for t in user_tools(sessions, keyring, user, "Asia/Kathmandu", given=said_it,
                             conflicts=[FACTS[SITA]])
     }  # fmt: skip
-    add = tools["add_item"]
+    add, keep = tools["add_item"], tools["remember_fact"]
     assert add.check is not None and add.hold is None
-    why = await add.check(add.args(title="Wish Sita", due="2026-10-20T08:00"))
+    on_20 = add.args(title="Wish Sita", due="2026-10-20T08:00")
+    why = await add.check(on_20)
     assert why is not None and why.startswith(CONFLICT) and "Sita: birthday 12 October" in why
     assert await add.check(add.args(title="Wish Sita", due="2026-10-12T08:00")) is None
-    ran.append("remember_fact")  # the user said it changed, and it was stored this turn
-    assert await add.check(add.args(title="Wish Sita", due="2026-10-20T08:00")) is None
+    assert await add.check(add.args(title="Buy milk")) is None  # about something else
+    # A fact stored about something else settles nothing (the review of 2026-11-08).
+    await keep.run(keep.args(subject="Hari", predicate="lives in", value="Butwal"))
+    assert await add.check(on_20) is not None
+    # The user said it changed, and it was stored this turn: that conflict is settled.
+    await keep.run(keep.args(subject="Sita", predicate="birthday", value="20 October"))
+    assert await add.check(on_20) is None

@@ -993,6 +993,12 @@ def language_of(text: str) -> Language:
 _ANSWERED = re.compile(r"^A: (.*)$", re.MULTILINE)
 
 
+def is_card_answer(text: str) -> bool:
+    """A card's answer as `questions.settle` writes it ("Q: ...", then "A: ..."): typed "Q:"
+    alone is the person's own message (the review of 2026-11-08)."""
+    return text.startswith("Q: ") and "\nA: " in text
+
+
 def own_words(text: str) -> str:
     """Of the answer to a question card ("Q: ...", then "A: ...", `questions.settle`) only
     the answers: the question is Sakha's wording, and counted with the person's words it had
@@ -1495,10 +1501,10 @@ async def _turn(
             research=runtime.research, ran=ran, registry_version=runtime.registry.version,
             # The user's own words: forwarded content is apart, and a card's answer is the
             # question and options a model wrote ("Q: ...\nA: ..."), so it gives no address.
-            given="" if text.startswith("Q: ") else text,
+            given="" if is_card_answer(text) else text,
             # Not on a card's answer: the person chose, which is what asking was for.
             conflicts=[]
-            if text.startswith("Q: ")
+            if is_card_answer(text)
             else [shown_facts[f] for f in differs(text, shown_facts)],
         )  # fmt: skip
         # Someone else's words are never a rant of the person's own; an answer to a question

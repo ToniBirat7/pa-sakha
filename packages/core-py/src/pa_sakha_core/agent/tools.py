@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from pa_sakha_core.agent.guard import pending_actions
 from pa_sakha_core.agent.marks import others_words
 from pa_sakha_core.agent.policy import Tool
-from pa_sakha_core.candor import follows
+from pa_sakha_core.candor import refused
 from pa_sakha_core.captures import past_captures
 from pa_sakha_core.connectors.calendar import events_on
 from pa_sakha_core.coverage import as_text, coverage
@@ -346,6 +346,7 @@ def user_tools(
     `conflicts` the facts their message gives another date, weekday or amount for
     (`candor.differs`), under which an item waits for their approval."""
     zone = ZoneInfo(timezone)
+    restated: list[FactContent] = []  # facts `remember_fact` stored this turn
     # Web calls this turn has let through, counting what ran before it was built.
     allowed = {name: list(ran).count(name) for name in ("research", "read_link")}
 
@@ -647,6 +648,7 @@ def user_tools(
                 outcome = await remember(db, keyring, user_id, candidate, actor="user")
         if outcome.fact_id is None:
             return f"Not remembered: {outcome.reason}."
+        restated.append(candidate.content)
         return f"{outcome.action} [fact {outcome.fact_id}]."
 
     async def confirm_fact(args: ConfirmFact) -> str:
@@ -758,15 +760,14 @@ def user_tools(
 
     async def against_memory(args: AddItem) -> str | None:
         """Code's reading of what `declared` asks the model to name: the message gives a fact's
-        date or amount otherwise, and the item takes the message's. Once a fact is stored this
-        turn (the user said it changed), the item goes through."""
-        if not conflicts or "remember_fact" in ran:
-            return None
-        if follows(args.title, args.due, list(conflicts)):
+        date or amount otherwise, and the item takes the message's (`candor.refused`). A fact
+        stored over one of them this turn (the user said it changed) settles that one."""
+        open_ = [c for c in conflicts if not any(_restates(r, c) for r in restated)]
+        if not refused(args.title, args.due, given, open_):
             return None
         shown = "; ".join(
             f"{'the user' if c.subject == SELF else c.subject}: {c.predicate} {c.value}"
-            for c in conflicts
+            for c in open_
         )
         return (
             f"{CONFLICT} {shown}, which the user's message gives otherwise. Make no call with "
@@ -883,3 +884,13 @@ def user_tools(
              "have written it).", "read", frozenset({"none"}), ReadDocuments, documents,
              untrusted_output=True),
     ]  # fmt: skip
+
+
+def _restates(new: FactContent, old: FactContent) -> bool:
+    """Whether a fact stored this turn is about the same thing as `old`: the same subject and a
+    word of its predicate in common, so a correction settles the conflict it answers and an
+    unrelated or refused `remember_fact` settles nothing."""
+    if normalize(new.subject) != normalize(old.subject):
+        return False
+    words = {w for w in normalize(old.predicate).split() if len(w) >= 3}
+    return bool(words & set(normalize(new.predicate).split()))

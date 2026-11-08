@@ -805,15 +805,14 @@ async def test_a_reading_that_agrees_with_what_the_person_said_is_no_conflict(
 ) -> None:
     """The chatter suite on the model, 2026-11-08: the turn kept "likes: playing the madal" as
     the person said it, and the sorting of the same sitting read "playing the madal on
-    weekends", which was held again in conflict. A value that only adds words to the one
-    held, with no other figure and no word of denial, says the same thing: it reinforces."""
+    weekends", which was held again in conflict. A value with the same figures and no word of
+    denial says the same thing: in fewer words it reinforces, in more it waits to be confirmed."""
     user = await create_account(sessions, keyring)
     await _remember(sessions, keyring, user, _c("me", "likes", "playing the madal"))
-    for value in ("playing the madal on weekends", "madal"):
-        outcome = await _remember(
-            sessions, keyring, user, _c("me", "likes", value, trust="inferred", confidence=0.8)
-        )
-        assert outcome.action == "reinforced", value
+    fewer = _c("me", "likes", "madal", trust="inferred", confidence=0.8)
+    assert (await _remember(sessions, keyring, user, fewer)).action == "reinforced"
+    more = _c("me", "likes", "playing the madal on weekends", trust="inferred", confidence=0.8)
+    assert (await _remember(sessions, keyring, user, more)).status == "pending"  # no conflict
     await _remember(sessions, keyring, user, _c("me", "lives in", "Pokhara"))
     await _remember(sessions, keyring, user, _c("Sunil", "owes me", "3,500 rupees"))
     await _remember(sessions, keyring, user, _c("me", "bike servicing", "Monday 5 October"))
@@ -830,4 +829,32 @@ async def test_a_reading_that_agrees_with_what_the_person_said_is_no_conflict(
         assert outcome.action == "conflict", value
     facts = await _facts(sessions, keyring, user)
     assert facts["playing the madal"] == ("active", "user_direct")
-    assert "playing the madal on weekends" not in facts
+    assert facts["playing the madal on weekends"][0] == "pending"
+
+
+async def test_a_denial_or_more_words_never_pass_for_the_same_fact(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """The review of 2026-11-08: a contraction and a Nepali verb say no, and a reading that
+    says more waits to be confirmed rather than being dropped."""
+    from pa_sakha_core.memory.store import agrees
+
+    for held, said in (
+        ("I drink coffee", "I don't drink coffee"),
+        ("Pokhara", "isn't in Pokhara"),
+        ("Pokhara", "Pokhara ma xaina"),
+        ("Pokhara ma basne", "Pokhara ma basdina"),
+        ("पोखरामा बस्छ", "पोखरामा बस्दैन"),
+        ("pay 9", "pay " + "9" * 5000),  # no crash, and another figure
+    ):
+        assert not agrees(held, said), said
+    user = await create_account(sessions, keyring)
+    await _remember(sessions, keyring, user, _c("me", "allergy", "allergic to peanuts"))
+    more = _c(
+        "me", "allergy", "allergic to peanuts and shellfish", trust="inferred", confidence=0.8
+    )
+    outcome = await _remember(sessions, keyring, user, more)
+    assert (outcome.action, outcome.status) == ("added", "pending")
+    facts = await _facts(sessions, keyring, user)
+    assert facts["allergic to peanuts"] == ("active", "user_direct")
+    assert facts["allergic to peanuts and shellfish"][0] == "pending"

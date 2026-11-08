@@ -345,3 +345,15 @@ def test_a_numbered_list_of_questions_keeps_the_first_and_leaves_no_number_behin
     assert again == "Tell me more."
     deva, _ = one_question("मेरो प्रश्न:\n१. तपाईं के काम गर्नुहुन्छ?\n२. कहाँ?", ())
     assert deva.rstrip() == "मेरो प्रश्न:\n१. तपाईं के काम गर्नुहुन्छ?"
+
+
+def test_a_decimal_and_a_number_inside_a_line_are_no_list_numbers() -> None:
+    """The review of 2026-11-08."""
+    assert questions_in("2.5 hours on 5 Oct? Is that right?") == [
+        "2.5 hours on 5 Oct?",
+        "Is that right?",
+    ]
+    kept, _ = one_question("Which one? 2. Eat well.", ())
+    assert kept == "Which one? 2. Eat well."
+    kept, _ = one_question("Is it Rs 1.5 lakh? Or 2 lakh?", ())
+    assert kept == "Is it Rs 1.5 lakh?"

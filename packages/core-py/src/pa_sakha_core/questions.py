@@ -110,10 +110,12 @@ class AnswerError(ValueError):
 # exclamation mark, or a line break. A list's number at the start of a line is part of its
 # sentence: taken alone, "2." stayed behind when the question after it was cut (clarify,
 # interview-me, 2026-11-08).
+# A full stop between two digits ("2.5 hours", "Rs 1.5 lakh") ends no sentence.
+_BODY = r"(?:[^.!?।\n]|(?<=[0-9])\.(?=[0-9]))"
 _SENTENCES = re.compile(
-    r"\n+|(?:(?<![^\n])[ \t]*[0-9\u0966-\u096f]{1,2}[.)][ \t]+)?[^.!?।\n]*[.!?।]+|[^.!?।\n]+"
+    rf"\n+|(?:(?<![^\n])[ \t]*[0-9\u0966-\u096f]{{1,2}}[.)][ \t]+)?{_BODY}*[.!?।]+|{_BODY}+"
 )
-_NUMBER = re.compile(r"[ \t]*[0-9\u0966-\u096f]{1,2}[.)][ \t]*")
+_NUMBER = re.compile(r"[ \t]*[0-9\u0966-\u096f]{1,2}[.)](?:[ \t]+|$)")
 _MARKS = (".", "!", "?", "।")
 PROSE_QUESTIONS_KEPT = 6  # of the assistant's earlier messages read for questions already put
 
@@ -138,9 +140,11 @@ def one_question(text: str, asked: Collection[str], *, streaming: bool = False) 
     kept: list[str] = []
     found = 0
     one = False
+    line_start = True
     for sentence in _SENTENCES.findall(text):
         said = sentence.strip()
-        if one and _NUMBER.fullmatch(said):
+        starts, line_start = line_start, sentence.startswith("\n")
+        if one and starts and _NUMBER.fullmatch(said):
             # A list's next number, its question not come yet or cut: held back or dropped.
             if streaming:
                 break
