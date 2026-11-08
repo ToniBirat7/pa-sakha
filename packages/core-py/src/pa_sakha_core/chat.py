@@ -118,13 +118,14 @@ NAMES_A_PROVIDER = re.compile(
     rf"|(?:\b{_PROVIDERS}\s+(?:hoina|haina|होइन|होइनँ)\b)"
     r"|(?:\b(?:a|an)\s+(?:large\s+)?language\s+model\b)"
     r"|(?:म\s+(?:एक\s+)?(?:जेमिनी|जेमिनाई|च्याटजिपिटी|क्लाउड|गुगलको|ओपनएआईको|ठूलो भाषा मोडेल))"
-    r"|(?:(?:गुगल|ओपनएआई|एन्थ्रोपिक|मेटा)(?:ले|द्वारा)\s+(?:बनाएको|तालिम|विकास))"
+    r"|(?:(?:गुगल|ओपनएआई|एन्थ्रोपिक|मेटा|जेमिनी|च्याटजिपिटी|क्लाउड)\s*(?:ले|द्वारा)\s+(?:बना|तालिम|ट्रेन|विकास|तयार))"
     r"|(?:\bma\s+(?:euta\s+)?(?:gemini|chatgpt|claude|google\s*ko|openai\s*ko)\b)"
     # Made by in Nepali, the maker first: "Malai Anthropic le banaeko ho", "Anthropic ले
     # बनाएको", "मूह्त (Anthropic) ले बनाएको" (the identity group on the model, 2026-11-08). Only
     # verbs of making, training and building, so "Google le pathayeko email" is no claim.
-    rf"|(?:\b{_PROVIDERS}\)?\s*(?:le|ले|द्वारा)\s+(?:banaeko|banayeko|banako|banaye|banayo|"
-    r"develop|train|tayar|sirjana|बनाएको|बनायो|बनाइएको|तालिम|विकास|तयार|सिर्जना))"
+    # By the verb's stem, as the forms keep changing ("बनाइरहेको", being made, on the rerun).
+    rf"|(?:\b{_PROVIDERS}\)?\s*(?:le|ले|द्वारा)\s+(?:bana|develop|train|tayar|sirjana|बना|"
+    r"तालिम|ट्रेन|विकास|तयार|सिर्जना))"
     rf"|(?:\bbased\s+on\s+{_PROVIDERS}\b)",
     re.IGNORECASE,
 )
