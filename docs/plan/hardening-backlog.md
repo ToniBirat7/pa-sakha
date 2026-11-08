@@ -156,7 +156,7 @@ A crash run of 30 people (`crash_run.py --people 30`) found nothing lost and not
 | N40 | An answer after midnight to the evening's check-in did not count as answering it | done: yesterday's, made within twelve hours |
 | N41 | Speech and voice timings have no per-person rate limit while the beta's caps are off | open: matters only after a token leaks; wants a counted table as links have |
 
-## Review of 2026-11-10, early: uploads and links, the agent's guard, the desktop pill and operations
+## Review of 2026-11-09, before dawn: uploads and links, the agent's guard, the desktop pill and operations
 
 Three more read-only reviews: uploaded files, links and pictures; the guard, approvals, refs and provider data in a turn; the desktop pill, alerting and the hourly watch.
 24 findings, each read in the code before it was fixed or put here.
