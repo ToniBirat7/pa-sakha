@@ -124,12 +124,13 @@ The founder, back after a day off: "We're not building ASS project, i want it to
 - The chatter suite's other real miss (item 60): a month said of a child kept as the person's own fact.
 - Candor's last weak spot: a person named in place of the one memory holds ("Ramesh is my manager"), which code does not read; the model missed it in one of two scripts.
 - The Android bundle is within 5 KB of its budget (items 57 and 63): the founder decides between a higher budget and icons drawn without svg.
-- Groq's free models allow 8,000 tokens a minute, less than one large chat turn, so as a fallback they cannot carry it: a compact prompt for the fallback (fewer tools, a shorter context) wants its own trial.
+- No route past Google carries a chat turn: Groq's free models allow 8,000 tokens a minute and a turn resends its prompt on every tool round, so even a compact prompt fits one round a minute; Cerebras has no key, the paid Gemini key is still blocked (403), and Mistral's two keys answered 429 to a single request on 2026-11-08 (`llm.smoke --provider mistral`). A second route is the founder's: a Cerebras key, Google unblocking the billed key, or Mistral's account (with the processor named in the policy); until then a spent Google minute is "Sakha is busy".
+- Three free Gemini keys (slots 1, 8 and 21) are refused every day (item 72): the founder replaces or removes them.
 - Report 53 section 6's suites are built (items 55 to 57); their model readings are owed where tonight's did not finish.
 - For the founder: the ten plan-quality drafts (`evals/src/pa_sakha_evals/plan_quality/cases.toml`) to correct and approve; the new APK to install when the phone is connected (built at 23:48, `apps/mobile/android/app/build/outputs/apk/release/app-release.apk`).
 - Step 3.3's wiring: the trigger rules in code ("help me plan", a long dump, a write answered with a question), a debounced DBOS workflow with three runs an hour per task, and the trial of the planner's prompt on a `try/` branch against the persona-sheet dumps of 3.7, which wait for the founder's labels.
 - Step 4.0d of [research-and-act](research-and-act.md): research in the background with the planner (3.3); the research and link groups' model run.
-- Phase 0 of the evening replan, what is left: "You choose" as a standing option (Q-81); the trajectories baseline with `interview-me` and the "trajectories unchanged" reading step 2.4 owes (one trial, when testers are idle).
+- Phase 0 of the evening replan, what is left: "You choose" as a standing option (Q-81); the trajectories baseline and the "trajectories unchanged" reading step 2.4 owes (running from 12:55 on 2026-11-08).
 - Phase 1 is built but for 1.7's trial (`try/non-blocking-front`); the founder's phone on the new APK says whether the landed result is said as written and how the needs-your-yes line reads.
 - The operator's name and contact in the privacy policy and terms, from the founder; then Funnel (`--public`) and the first five testers.
 - Owed: the free chain's trajectories run (stopped at 15:55 for the founder's test), only when testers are idle, and `try/vectors`' memory reading.
