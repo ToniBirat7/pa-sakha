@@ -175,11 +175,11 @@ Three more read-only reviews: uploaded files, links and pictures; the guard, app
 | P10 | The desktop pill showed the last person's question card, and their refused words, to whoever signed in next | done |
 | P11 | Signing out of the desktop pill after an idle hour left the sign-in alive at the server for 90 days | done: a refused token is refreshed and the sign-out sent again |
 | P12 | A `/v1/me` that failed after the pill woke asked for the 18+ and notice again | done: what was known stands |
-| P13 | Calendar data outlives its run through a question card, an approved card and the research tool, and can reach a training endpoint | open: the next batch |
-| P14 | PDFs are read and drawn in the API process, under a lock with no wait limit, holding a thread of the shared pool each | open: the next batch |
-| P15 | The turn service level counts a message as missed when the person wrote again before its reply | open: the next batch |
-| P16 | Each try at reading a picture opens a task row, and the sweep can read a picture the upload's own workflow is reading | open |
-| P17 | The reader child processes inherit the API's environment and can leave grandchildren | open |
+| P13 | Calendar data outlived its run through a question card and reached the routes that train in the answer's turn, and the research tool with it | done: a card asked after the calendar was read keeps the mark (sealed with it), and the answer's turn, held or queued, is served as one that read the calendar; an approved card's item is the founder's (Q-86) |
+| P14 | PDFs were read and drawn in the API process, under a lock with no wait limit, holding a thread of the shared pool each | done: in a child process with CPU and memory limits, in the readers' pool (`pdftext.read_safely`) |
+| P15 | The turn service level counted a message as missed when the person wrote again before its reply | done: a reply that names its message counts (migration 0078, with an index on `messages.turn_id`) |
+| P16 | Each try at reading a picture opened a task row, and a try on a picture read meanwhile opened a "held" one | done: the upload's try shows, the sweep's do not, and a picture read already opens nothing; two tries at once on one picture stay possible, and rare |
+| P17 | The reader child processes inherited the API's environment, keys and database address among it | done: they get the few variables Python needs (`child_env`); a grandchild a hostile file starts is not killed with its parent (the process limit counts threads too, so it is not set) |
 | P18 | One slow or dense page loses a whole PDF's text | open |
 | P19 | An audit row is written after the action commits, so a cut-off turn can leave an action with none | open: wants the audit in the action's own transaction |
 | P20 | Deleting your own document keeps what was learned from it, and its text in the event | open: the founder's (it is what the docstring promises) |

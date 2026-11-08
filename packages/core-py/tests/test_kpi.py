@@ -344,9 +344,13 @@ async def test_three_service_levels_counted_without_a_user_in_sight(
             {"t": datetime(2026, 12, 1, 5, tzinfo=UTC), "u": joined},
         )
 
-    async def said(role: str, when: datetime, kind: str = "chat") -> None:
-        await _insert(db, "messages", id=uuid7(), user_id=user, role=role, kind=kind,
-                      created_at=when, content=b"sealed")  # fmt: skip
+    async def said(
+        role: str, when: datetime, kind: str = "chat", answers: UUID | None = None
+    ) -> UUID:
+        message = uuid7()
+        await _insert(db, "messages", id=message, user_id=user, role=role, kind=kind,
+                      created_at=when, content=b"sealed", turn_id=answers)  # fmt: skip
+        return message
 
     await said("user", at)  # answered
     await said("assistant", at)
@@ -357,6 +361,16 @@ async def test_three_service_levels_counted_without_a_user_in_sight(
     await said("assistant", at + timedelta(hours=3))
     await said("user", at + timedelta(hours=4))  # answered by Talk's front itself
     await said("assistant", at + timedelta(hours=4), "chat:live")
+    # Written again before the first reply landed: each reply names its message, so both
+    # are answered, though the first's next message is the person's own.
+    first = await said("user", at + timedelta(hours=5))
+    second = await said("user", at + timedelta(hours=5, minutes=1))
+    await said("assistant", at + timedelta(hours=5, minutes=2), answers=first)
+    await said("assistant", at + timedelta(hours=5, minutes=3), answers=second)
+    # Held, then answered late: not in its turn, though a reply names it.
+    waited = await said("user", at + timedelta(hours=6))
+    await said("assistant", at + timedelta(hours=6), "held", answers=waited)
+    await said("assistant", at + timedelta(hours=7), "chat:late", answers=waited)
 
     async def captured(source: str, sorted_after: timedelta | None, status: str = "done") -> None:
         event = uuid7()
@@ -384,7 +398,7 @@ async def test_three_service_levels_counted_without_a_user_in_sight(
     async with db.reporting.connect() as connection:
         found = await ops.levels(connection, 24, later)
     added = [(f.name, f.met - before[f.name][0], f.total - before[f.name][1]) for f in found]
-    assert added == [("turn", 3, 5), ("capture", 1, 3), ("ritual", 1, 4)]
+    assert added == [("turn", 5, 8), ("capture", 1, 3), ("ritual", 1, 4)]
     async with db.sessions() as app:  # the API's hourly watch runs as the app role
         assert await ops.levels(app, 24, later) == found
     mine = [ops.Level(name, met, total) for name, met, total in added]
@@ -392,7 +406,7 @@ async def test_three_service_levels_counted_without_a_user_in_sight(
     monkeypatch.setattr(ops, "JUDGED_FROM", 2)
     assert [f.name for f in mine if f.below] == ["turn", "capture", "ritual"]
     shown = "\n".join(ops.level_lines(mine, 24))
-    assert "turn: 3 of 5 chat messages answered in their own turn (60.0%, target 99%)" in shown
+    assert "turn: 5 of 8 chat messages answered in their own turn (62.5%, target 99%)" in shown
     assert "ritual: 1 of 4 rituals due made within fifteen minutes of their hour" in shown
     async with db.reporting.connect() as connection:
         with pytest.raises(ProgrammingError, match="permission denied"):

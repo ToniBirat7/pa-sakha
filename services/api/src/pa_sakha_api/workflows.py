@@ -79,7 +79,7 @@ from pa_sakha_core.memory.pages import compile_pages
 from pa_sakha_core.memory.retrieve import store_index
 from pa_sakha_core.ops import KEEP as ATTEMPTS_KEPT
 from pa_sakha_core.ops import alerts, health, level_lines, levels
-from pa_sakha_core.reading import READ_TIER, read_picture, unread_pictures
+from pa_sakha_core.reading import READ_TIER, read_picture, still_unread, unread_pictures
 from pa_sakha_core.rituals import (
     DueReminder,
     deliver_reminder,
@@ -674,23 +674,37 @@ async def calendar_sweep(scheduled_at: datetime, context: object) -> None:
         await enqueue_calendar_sync(UUID(user_id), f"sweep-{slot}")
 
 
+def _the_uploads_try() -> bool:
+    return (DBOS.workflow_id or "").endswith("-added")  # `enqueue_picture`'s key
+
+
 @DBOS.step()
 async def read_kept_picture(user_id: str, attachment_id: str) -> str:
     """One try, with no retry of its own: a try can cost a day's scarce tokens, and the
     hourly sweep asks again for what is still unread."""
     deps = _get()
-    if deps.blobs is None or not _can_route(True, READ_TIER):
+    blobs = deps.blobs
+    if blobs is None or not _can_route(True, READ_TIER):
         return "waiting"
+    who, which = UUID(user_id), UUID(attachment_id)
+
+    async def read() -> str:
+        return await read_picture(deps.runtime, deps.sessions, deps.keyring, blobs, who, which)
+
     try:
+        async with user_session(deps.sessions, who) as db:
+            if not await still_unread(db, which):  # gone, or read by another try
+                return "skipped"
+        # The screens show the upload's own try; the hourly sweep's tries again open no row
+        # each, or a picture no route could read left one for every hour of its day.
+        if not _the_uploads_try():
+            return await read()
         async with tasks.work(
-            deps.sessions, deps.keyring, UUID(user_id),
+            deps.sessions, deps.keyring, who,
             kind="read", source="chat", title="The picture you sent",
         ) as job:  # fmt: skip
-            outcome = await read_picture(
-                deps.runtime, deps.sessions, deps.keyring, deps.blobs,
-                UUID(user_id), UUID(attachment_id),
-            )  # fmt: skip
-            if outcome == "skipped":  # gone, or read before
+            outcome = await read()
+            if outcome == "skipped":  # read meanwhile by another try
                 job.status = "held"
     except Exception as exc:
         raise StepError(type(exc).__name__) from None
@@ -1036,6 +1050,7 @@ async def try_task(user_id: str, task_id: str, timezone: str) -> str:
                 deps.runtime, deps.sessions, deps.keyring, who, said.text, timezone,
                 late=True, tainted=task.tainted or said.tainted, turn_id=task.turn_id,
                 spoken=task.source == "talk", task=True,
+                provider_data=bool(said.provider_data),
             )  # fmt: skip
     except Exception as exc:
         log.error("a task's turn failed: %s", type(exc).__name__)

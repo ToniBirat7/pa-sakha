@@ -24,6 +24,7 @@ from pa_sakha_core.agent.policy import Tool
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Fact, Question
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.llm import provenance
 from pa_sakha_core.memory.gate import AREAS, FactContent
 from pa_sakha_core.memory.store import Sealer, StoredFact, confirm
 from pa_sakha_core.memory.text import normalize
@@ -64,6 +65,9 @@ class QuestionContent(BaseModel):
     # A card that asks whether facts are right: the fact behind each option, in order. Code
     # keeps the chosen ones as true when it is answered, with no turn (`ask_to_confirm`).
     facts: list[UUID] = []
+    # Asked after the turn read a provider's data (the calendar): its words may be Google's,
+    # so the turn the answer starts never reaches an endpoint that trains (report 47).
+    provider_data: bool = False
 
 
 @dataclass(frozen=True)
@@ -98,6 +102,8 @@ class Said:
     # they said read into memory with the rest of the sitting; a tapped option is the
     # conversation, not a fact (the founder's live test of 2026-11-07, report 53).
     own_words: bool = False
+    # One of the questions was asked after a provider's data was read (`QuestionContent`).
+    provider_data: bool = False
 
 
 class AnswerError(ValueError):
@@ -211,8 +217,9 @@ def ask_tool(
         asked += 1
         question_id = uuid7()
         content = QuestionContent(
-            header=args.header, question=args.question, options=args.options, multi=args.multi
-        )
+            header=args.header, question=args.question, options=args.options, multi=args.multi,
+            provider_data=bool(provenance.held()),
+        )  # fmt: skip
         async with user_session(sessions, user_id) as db:
             db.add(
                 Question(
@@ -561,7 +568,7 @@ async def settle(
     now = now or datetime.now(UTC)
     sealer = Sealer(db, keyring, user_id)
     said: list[str] = []
-    tainted = own_words = False
+    tainted = own_words = provider_data = False
     fitted: list[tuple[Question, QuestionContent, Answer]] = []
     for answer in answers:
         row = await db.get(Question, answer.question_id)
@@ -594,7 +601,8 @@ async def settle(
         said.append(f"Q: {content.question}\nA: {given}")
         tainted = tainted or row.tainted
         own_words = own_words or bool(content.other)
-    return Said("\n\n".join(said), tainted, own_words) if said else None
+        provider_data = provider_data or content.provider_data
+    return Said("\n\n".join(said), tainted, own_words, provider_data) if said else None
 
 
 async def _confirm_chosen(

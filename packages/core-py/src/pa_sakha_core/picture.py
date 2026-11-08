@@ -27,6 +27,8 @@ import io
 import subprocess
 import sys
 
+from pa_sakha_core.child_env import environment
+
 JPEG, PNG, WEBP = "image/jpeg", "image/png", "image/webp"
 ACCEPTED = (JPEG, PNG, WEBP)
 CLEANED = JPEG  # what every cleaned copy is
@@ -98,6 +100,7 @@ def clean_safely(data: bytes, seconds: int = CLEAN_SECONDS) -> bytes:
             capture_output=True,
             timeout=seconds + 5,
             check=False,
+            env=environment(),
         )
     except subprocess.TimeoutExpired:
         raise PictureError("That picture took too long to read.") from None

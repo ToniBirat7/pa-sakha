@@ -2333,3 +2333,60 @@ async def test_a_reply_that_read_the_calendar_says_so_when_sent_again(
     ]
     assert len(script.prompts) == 1
     assert first.provider_data and again.provider_data
+
+
+async def test_a_card_asked_after_the_calendar_was_read_keeps_its_answer_off_training_routes(
+    sessions: Sessions, keyring: Keyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The card names Google's events, so the answer's turn is served as one that read the
+    calendar (report 47): its message and reply say so, and no cloud voice says the reply."""
+    from types import SimpleNamespace
+
+    from pa_sakha_core.agent import tools as agent_tools
+
+    async def events_on(*_: object) -> list[SimpleNamespace]:
+        return [SimpleNamespace(line=lambda: "10:00 Dr Sharma clinic")]
+
+    monkeypatch.setattr(agent_tools, "events_on", events_on)
+    user = await create_account(sessions, keyring)
+    which = {
+        "header": "Which visit",
+        "question": "Move Dr Sharma clinic or the review?",
+        "options": ["Dr Sharma clinic", "The review"],
+    }
+
+    def model(endpoint: Endpoint) -> Model:
+        def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            done = len(_returned(messages))
+            out = info.output_tools[0].name
+            parts = (
+                [ToolCallPart("calendar_for", {"day": NOW.date().isoformat()})]
+                if done == 0
+                else [ToolCallPart("ask_user", which)]
+                if done == 1
+                else [ToolCallPart(out, {"reply": "Which one should move?"})]
+            )
+            return ModelResponse(parts=parts, model_name=endpoint.model)
+
+        return FunctionModel(respond, model_name=endpoint.model)
+
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(load_registry(), settings, model), sessions)
+    await take_turn(runtime, sessions, keyring, user, "Move my 10:00", KTM, now=NOW)
+    async with user_session(sessions, user) as db:
+        (card,) = await open_questions(db, keyring, user, now=NOW)
+        chosen = [Answer(card.id, chosen=("Dr Sharma clinic",))]
+        said = await settle(db, keyring, user, chosen, now=NOW)
+    assert said is not None and said.tainted and said.provider_data
+
+    def answers(prompt: str, results: list[str]) -> tuple[list[Any], dict[str, Any]]:
+        return [], {"reply": "I will ask before moving Dr Sharma clinic."}
+
+    result = await take_turn(
+        _runtime(sessions, Script(answers)), sessions, keyring, user, said.text, KTM,
+        now=NOW, tainted=said.tainted, provider_data=said.provider_data,
+    )  # fmt: skip
+    assert result.provider_data
+    async with user_session(sessions, user) as db:
+        stored = await history(db, keyring, user, 10)
+    assert stored[-2].content.provider_data and stored[-1].content.theirs_to_hear

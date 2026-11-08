@@ -34,6 +34,9 @@ pixels and seconds per document are all capped, and a file over a cap is kept wi
 # pyright: reportUnknownVariableType=false, reportUnknownArgumentType=false
 
 import ctypes
+import json
+import subprocess
+import sys
 import threading
 import time
 import unicodedata
@@ -43,6 +46,8 @@ from math import hypot
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as raw
+
+from pa_sakha_core.child_env import environment
 
 MIN_POINTS = 5.0  # a character whose box is smaller than this both ways cannot be read
 SQUASHED = 0.06  # a box this thin against its longer side is a hairline, not a letter
@@ -58,6 +63,11 @@ MAX_CHARS = 20_000  # characters on one page; a dense page has under 8,000
 MAX_PER_GLYPH = 8  # characters one drawn glyph may stand for (a ligature or cluster has few)
 MAX_ALONE = 24  # text objects drawn alone per page to settle a doubtful colour
 MAX_SECONDS = 20.0  # for one document
+# What the child process that reads a PDF may cost (`read_safely`): PDFium decodes a file's
+# own pictures natively, which a hostile file can make cost more than any check here sees.
+READ_SECONDS = 30  # of CPU; the wall clock gets a little more
+READ_BYTES = 2 * 1024**3  # of address space
+TOO_LONG_EXIT = 3
 WORD_GAP = 0.1  # of the line's height, and never under NARROW: less blank parts no words
 NARROW = 1.5  # points
 MAX_DEPTH = 15  # drawings nested in drawings
@@ -534,3 +544,42 @@ def read(data: bytes, max_pages: int) -> list[tuple[str, int]]:
             return pages
         finally:
             document.close()
+
+
+def read_safely(data: bytes, max_pages: int, seconds: int = READ_SECONDS) -> list[tuple[str, int]]:
+    """`read` in a child process that may use `seconds` of CPU and `READ_BYTES` of memory, so
+    a file that costs too much ends that process and not the API's. Raises TooLong as `read`
+    does, and Unreadable when the file costs more or the reader fails."""
+    try:
+        done = subprocess.run(
+            [sys.executable, "-m", "pa_sakha_core.pdftext", str(max_pages), str(seconds)],
+            input=data,
+            capture_output=True,
+            timeout=seconds + 5,
+            check=False,
+            env=environment(),
+        )
+    except subprocess.TimeoutExpired:
+        raise Unreadable("the file took too long to read") from None
+    if done.returncode == TOO_LONG_EXIT:
+        raise TooLong
+    if done.returncode != 0:
+        raise Unreadable("the file could not be read")
+    return [(str(text), int(hidden)) for text, hidden in json.loads(done.stdout)]
+
+
+def _main() -> None:
+    import resource
+
+    max_pages, seconds = int(sys.argv[1]), int(sys.argv[2])
+    resource.setrlimit(resource.RLIMIT_CPU, (seconds, seconds))
+    resource.setrlimit(resource.RLIMIT_AS, (READ_BYTES, READ_BYTES))
+    try:
+        pages = read(sys.stdin.buffer.read(), max_pages)
+    except TooLong:
+        sys.exit(TOO_LONG_EXIT)
+    sys.stdout.write(json.dumps(pages))
+
+
+if __name__ == "__main__":
+    _main()

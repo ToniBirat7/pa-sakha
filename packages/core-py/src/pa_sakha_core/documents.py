@@ -215,9 +215,10 @@ class Reading:
 
 def extract(mime: str, data: bytes) -> list[Page]:
     """The text of each page that a reader would see (a Word or text file is one page)."""
-    if mime == PDF:
+    if mime == PDF:  # in a child process: PDFium decodes the file's pictures natively
         try:
-            pages = pdftext.read(data, MAX_PAGES)
+            with _reader():
+                pages = pdftext.read_safely(data, MAX_PAGES)
         except pdftext.TooLong:
             raise DocumentError(f"PDFs up to {MAX_PAGES} pages for now") from None
         return [Page(n, text, hidden) for n, (text, hidden) in enumerate(pages, 1)]

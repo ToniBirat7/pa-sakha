@@ -88,7 +88,7 @@ async def answer(
         return AnswersOut(turn=None)
     turn = await run_turn(
         principal, sessions, keyring, runtime, said.text, body.timezone,
-        tainted=said.tainted, read=said.own_words,
+        tainted=said.tainted, read=said.own_words, provider_data=said.provider_data,
     )  # fmt: skip
     if turn.reply and not turn.held:  # a Talk open on another screen says it too
         await tell_talks(

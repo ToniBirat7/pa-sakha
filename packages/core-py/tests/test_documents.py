@@ -208,13 +208,18 @@ def test_a_pdf_that_would_cost_too_much_to_read_is_given_up(
 ) -> None:
     thin = _pdf(_line("x", 0), size=b"60000000 0.016")  # two renders of it once took a gigabyte
     assert [(p.text, p.hidden) for p in extract(PDF, thin)] == [("", 1)]
+    # The caps hold in `read`, which the child process runs; set here, they reach it only
+    # when it is called in this process.
     monkeypatch.setattr(pdftext, "MAX_CHARS", 10)
     with pytest.raises(pdftext.Unreadable):
-        extract(PDF, _pdf(_line("More than ten characters", 720)))
+        pdftext.read(_pdf(_line("More than ten characters", 720)), 50)
     monkeypatch.setattr(pdftext, "MAX_CHARS", 20_000)
     monkeypatch.setattr(pdftext, "MAX_SECONDS", -1.0)
     with pytest.raises(pdftext.Unreadable):
-        extract(PDF, _pdf(_line("Out of time", 720)))
+        pdftext.read(_pdf(_line("Out of time", 720)), 50)
+    # A file that costs the child more than it may have ends that process, not this one.
+    with pytest.raises(pdftext.Unreadable):
+        pdftext.read_safely(_pdf(_line("Out of time", 720)), 50, seconds=0)
 
 
 def test_a_pdf_that_is_too_long_or_broken_is_refused_or_kept_without_text() -> None:
@@ -432,3 +437,17 @@ def test_a_page_title_is_cleaned_and_cut_like_its_text() -> None:
     assert title.startswith("Bus times x")
     assert len(title) == documents.TITLE_CHARS
     assert not any(0xE0000 <= ord(c) <= 0xE007F for c in title)
+
+
+def test_a_reader_child_gets_no_secret_of_the_apis(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pa_sakha_core import child_env
+
+    monkeypatch.setenv("PA_SAKHA_DATABASE_URL", "postgresql://app:pw@db/pasakha")
+    monkeypatch.setenv("PYTHONPATH", "/somewhere")
+    kept = child_env.environment()
+    assert "PA_SAKHA_DATABASE_URL" not in kept and kept["PYTHONPATH"] == "/somewhere"
+    shown = subprocess.run(
+        [sys.executable, "-c", "import os; print(sorted(os.environ))"],
+        env=kept, capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    assert "PA_SAKHA" not in shown.stdout

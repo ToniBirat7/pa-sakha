@@ -1337,6 +1337,7 @@ async def take_turn(
     spoken: bool = False,
     read: bool = True,
     task: bool = False,
+    provider_data: bool = False,
 ) -> TurnResult:
     """One chat turn (`_turn`), known for its length as the one answering `client_id` in
     this process, so the same id arriving again can tell a turn that is running from one
@@ -1351,7 +1352,7 @@ async def take_turn(
         return await _turn(
             runtime, sessions, keyring, user_id, text, timezone, forwarded=forwarded, now=now,
             late=late, tainted=tainted, client_id=client_id, turn_id=turn_id, say=say,
-            spoken=spoken, read=read, task=task,
+            spoken=spoken, read=read, task=task, provider_data=provider_data,
         )  # fmt: skip
     except Exception:
         if alone and client_id is not None:
@@ -1402,6 +1403,7 @@ async def _turn(
     spoken: bool = False,
     read: bool = True,
     task: bool = False,
+    provider_data: bool = False,
 ) -> TurnResult:
     """One chat turn. `late` answers the user's last message again after it was held
     (answer_held): nothing new is stored unless a real reply comes. `tainted` marks a message
@@ -1412,7 +1414,9 @@ async def _turn(
     message it stores. What the turn writes carries it, and a late turn whose first attempt
     already wrote something changes nothing (`done_before`). `say` gets the reply while it is
     written (`pa_sakha_core.shown`); what is returned replaces what was said. `spoken`: the
-    person said it aloud and hears the reply, which is then kept short (`SPOKEN`)."""
+    person said it aloud and hears the reply, which is then kept short (`SPOKEN`).
+    `provider_data`: the message carries a provider's data (the answer to a card asked after
+    the calendar was read), so the turn is served as one that read it from its start."""
     now = now or datetime.now(UTC)
     local_now = now.astimezone(ZoneInfo(timezone))
     text, _ = visible(text)  # what the person saw; hidden characters carry nothing here
@@ -1435,7 +1439,12 @@ async def _turn(
                     keyring,
                     user_id,
                     "user",
-                    MessageContent(text=text, forwarded=forwarded is not None, tainted=tainted),
+                    MessageContent(
+                        text=text,
+                        forwarded=forwarded is not None,
+                        tainted=tainted,
+                        provider_data=provider_data or None,
+                    ),
                     at=now,
                     client_id=client_id,
                     to_read=stretch,
@@ -1554,7 +1563,9 @@ async def _turn(
             + (f" (due {_local(i, local_now)})" if i.due_at else "")
             for i, c in listed
         ]
-        ran: list[str] = []
+        # A message that carries the calendar's words counts as a read of it: no training
+        # endpoint, no search after it, and the reply is never put to a cloud voice.
+        ran: list[str] = sorted(PROVIDER_TOOLS) if provider_data else []
         shown_facts = {**(core.facts if core else {}), **{h.fact_id: h.content for h in hits}}
         tools = user_tools(
             sessions, keyring, user_id, timezone, now=now, hide_sensitive=guarded,
@@ -1639,6 +1650,7 @@ async def _turn(
                     capture=False if in_crisis else (lambda reply: reply.risk != "crisis"),
                     on_events=Shown(say, while_written).handler if say else None,
                     vault=vault,
+                    provider_data=("google",) if provider_data else (),
                 )
     except TimeoutError:  # slower than any turn should be: held, and answered when it can be
         return await answer(UNAVAILABLE["busy"], held=True, retry=True)
@@ -1937,6 +1949,7 @@ async def answer_held(
         return await take_turn(
             runtime, sessions, keyring, user_id, asked.content.text, timezone,
             now=now, late=True, tainted=asked.content.tainted, turn_id=asked.id,
+            provider_data=bool(asked.content.provider_data),
         )  # fmt: skip
 
 

@@ -68,7 +68,7 @@ async def read_picture(
     (read, and nothing is written on it) or `skipped` (gone, not a picture, or read already).
     Raises what the model layer raises; the picture then stays as it was."""
     async with user_session(sessions, user_id) as db:
-        if not await _unread(db, attachment_id):
+        if not await still_unread(db, attachment_id):
             return "skipped"
         data = await original(db, keyring, blobs, user_id, attachment_id)
     # No session is held while the model reads, and the run is never kept for debugging.
@@ -97,7 +97,8 @@ async def read_picture(
         return row.status
 
 
-async def _unread(db: AsyncSession, attachment_id: UUID) -> bool:
+async def still_unread(db: AsyncSession, attachment_id: UUID) -> bool:
+    """A kept picture with no text read from it yet (inside the owner's `user_session`)."""
     row = await db.get(Attachment, attachment_id)
     return row is not None and row.mime == CLEANED and row.pages == 0
 

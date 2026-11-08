@@ -193,13 +193,15 @@ async def run_turn(
     say: Say | None = None,
     spoken: bool = False,
     read: bool = True,
+    provider_data: bool = False,
 ) -> TurnOut:
     """One turn from something the person said, typed or picked on a question card; `read`
-    false keeps a tapped answer out of the stretch read into memory."""
+    false keeps a tapped answer out of the stretch read into memory, and `provider_data`
+    marks an answer to a card asked after the calendar was read."""
     result = await take_turn(
         runtime, sessions, keyring, principal.user_id, text, timezone,
         forwarded=forwarded, tainted=tainted, client_id=client_id, say=say, spoken=spoken,
-        read=read,
+        read=read, provider_data=provider_data,
     )  # fmt: skip
     if result.to_read is not None and workflows.running():
         try:

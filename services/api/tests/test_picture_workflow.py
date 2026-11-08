@@ -21,6 +21,7 @@ from pa_sakha_core.llm.registry import Endpoint, Registry, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.settings import Settings
+from pa_sakha_core.tasks import list_tasks
 
 Sessions = async_sessionmaker[AsyncSession]
 FREE = load_registry(Path(str(files("pa_sakha_core.llm").joinpath("models.free.toml"))))
@@ -75,11 +76,21 @@ async def test_a_picture_left_unread_is_found_by_the_sweep_and_read(
     monkeypatch.setattr(workflows, "_deps", deps(FREE))
     assert mine in await workflows.find_pictures()
     # A reading that fails says only what kind of failure it was, and the picture waits.
+    monkeypatch.setattr(workflows, "_the_uploads_try", lambda: True)
     with pytest.raises(workflows.StepError, match=r"^RuntimeError$"):
         await workflows.read_kept_picture(*mine)
     assert mine in await workflows.find_pictures()
+    monkeypatch.setattr(workflows, "_the_uploads_try", lambda: False)  # the hourly sweep's
     assert await workflows.read_kept_picture(*mine) == "extracted"
     assert mine not in await workflows.find_pictures()
     assert asked == ["qwen/qwen3.8-27b"] * 2
     async with user_session(sessions, user) as db:
         assert await document_text(db, keyring, user, picture) == "Paid: Rs 1,200\nTo: Himal Store"
+        # The upload's try shows; the sweep's tries open no row each.
+        assert [t.status for t in await list_tasks(db, keyring, user)] == ["failed"]
+    # Read already: another try opens nothing and asks no model.
+    monkeypatch.setattr(workflows, "_the_uploads_try", lambda: True)
+    assert await workflows.read_kept_picture(*mine) == "skipped"
+    async with user_session(sessions, user) as db:
+        assert len(await list_tasks(db, keyring, user)) == 1
+    assert len(asked) == 2

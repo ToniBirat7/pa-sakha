@@ -15,6 +15,8 @@ import sys
 from collections.abc import Callable
 from typing import Any
 
+from pa_sakha_core.child_env import environment
+
 READ_SECONDS = 10  # of CPU one file may cost; the wall clock gets a little more
 READ_BYTES = 1024**3  # of address space
 
@@ -97,6 +99,7 @@ def read_safely(data: bytes, seconds: int = READ_SECONDS) -> tuple[str, int]:
             capture_output=True,
             timeout=seconds + 5,
             check=False,
+            env=environment(),
         )
     except subprocess.TimeoutExpired:
         raise Unreadable("the file took too long to read") from None

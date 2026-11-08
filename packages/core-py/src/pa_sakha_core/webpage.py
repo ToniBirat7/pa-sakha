@@ -39,6 +39,8 @@ import tinycss2
 from html5lib.constants import namespaces
 from html5lib.treebuilders import base
 
+from pa_sakha_core.child_env import environment
+
 XHTML = "{http://www.w3.org/1999/xhtml}"
 SVG = "{http://www.w3.org/2000/svg}"
 VIEW_WIDTH, VIEW_HEIGHT = 1280.0, 720.0  # the visitor's window, for media queries and units
@@ -478,6 +480,7 @@ def read_safely(html: str, seconds: int = READ_SECONDS) -> tuple[str, str, int]:
             capture_output=True,
             timeout=seconds + 5,
             check=False,
+            env=environment(),
         )
     except subprocess.TimeoutExpired:
         raise Unreadable("the page took too long to read") from None

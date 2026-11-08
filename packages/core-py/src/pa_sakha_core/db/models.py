@@ -686,6 +686,8 @@ class Message(Base):
         Index("ix_messages_said_at", "created_at", postgresql_where=text("role = 'user'")),
         # Talk's words still to be read into memory (migration 0063).
         Index("ix_messages_to_read", "user_id", postgresql_where=text("to_read")),
+        # The replies that name a message (the turn service level, migration 0078).
+        Index("ix_messages_turn_id", "turn_id", postgresql_where=text("turn_id IS NOT NULL")),
         _once_per_client("messages"),
     )
 
