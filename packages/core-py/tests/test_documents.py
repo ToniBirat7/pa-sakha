@@ -1,3 +1,4 @@
+import asyncio
 import io
 import subprocess
 import sys
@@ -73,6 +74,35 @@ def _pdf(stream: bytes, form: bytes | None = None, size: bytes = b"612 792") -> 
             b"<< /Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << /Font "
             b"<< /F1 5 0 R >> >> /Length %d >>\nstream\n" % len(form) + form + b"\nendstream"
         )
+    out, offsets = io.BytesIO(), list[int]()
+    out.write(b"%PDF-1.4\n")
+    for n, body in enumerate(objects, 1):
+        offsets.append(out.tell())
+        out.write(b"%d 0 obj\n" % n + body + b"\nendobj\n")
+    xref = out.tell()
+    out.write(b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1))
+    for offset in offsets:
+        out.write(b"%010d 00000 n \n" % offset)
+    out.write(b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n"
+              % (len(objects) + 1, xref))  # fmt: skip
+    return out.getvalue()
+
+
+def _pdf_texts(streams: list[bytes]) -> bytes:
+    """A PDF of one page per drawing in `streams`, each in Helvetica as `_pdf` writes it."""
+    pages = len(streams)
+    kids = b" ".join(b"%d 0 R" % (4 + 2 * n) for n in range(pages))
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [" + kids + b"] /Count %d >>" % pages,
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    for n, stream in enumerate(streams):
+        objects.append(
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents %d 0 R "
+            b"/Resources << /Font << /F1 3 0 R >> >> >>" % (5 + 2 * n)
+        )
+        objects.append(b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream")
     out, offsets = io.BytesIO(), list[int]()
     out.write(b"%PDF-1.4\n")
     for n, body in enumerate(objects, 1):
@@ -211,15 +241,36 @@ def test_a_pdf_that_would_cost_too_much_to_read_is_given_up(
     # The caps hold in `read`, which the child process runs; set here, they reach it only
     # when it is called in this process.
     monkeypatch.setattr(pdftext, "MAX_CHARS", 10)
-    with pytest.raises(pdftext.Unreadable):
-        pdftext.read(_pdf(_line("More than ten characters", 720)), 50)
+    assert pdftext.read(_pdf(_line("More than ten characters", 720)), 50) == [("", 24)]
     monkeypatch.setattr(pdftext, "MAX_CHARS", 20_000)
     monkeypatch.setattr(pdftext, "MAX_SECONDS", -1.0)
-    with pytest.raises(pdftext.Unreadable):
-        pdftext.read(_pdf(_line("Out of time", 720)), 50)
+    assert pdftext.read(_pdf(_line("Out of time", 720)), 50) == [("", 0)]
     # A file that costs the child more than it may have ends that process, not this one.
     with pytest.raises(pdftext.Unreadable):
         pdftext.read_safely(_pdf(_line("Out of time", 720)), 50, seconds=0)
+
+
+def test_one_page_that_costs_too_much_leaves_the_others_their_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A dense or slow page cost the whole document its text (P18): now it alone is left
+    out, its characters counted, and a slow page early on leaves the rest their share."""
+    words = "A page with more than forty characters on it, too many"
+    pdf = _pdf_texts(
+        [_line("Rent due on the 5th", 720), _line(words, 720), _line("Call Sita", 720)]
+    )
+    monkeypatch.setattr(pdftext, "MAX_CHARS", 40)
+    assert pdftext.read(pdf, 50) == [("Rent due on the 5th", 0), ("", len(words)), ("Call Sita", 0)]
+    monkeypatch.setattr(pdftext, "MAX_CHARS", 20_000)
+    slow, page = pdftext._page, iter(range(3))  # pyright: ignore[reportPrivateUsage]
+
+    def first_is_slow(on: Any, deadline: float) -> tuple[str, int]:
+        if next(page) == 0:
+            raise pdftext._LeftOut(19)  # pyright: ignore[reportPrivateUsage]
+        return slow(on, deadline)
+
+    monkeypatch.setattr(pdftext, "_page", first_is_slow)
+    assert [text for text, _ in pdftext.read(pdf, 50)] == ["", words, "Call Sita"]
 
 
 def test_a_pdf_that_is_too_long_or_broken_is_refused_or_kept_without_text() -> None:
@@ -334,6 +385,7 @@ async def test_a_file_whose_record_fails_leaves_no_bytes_behind(
                 db, keyring, blobs, owner, name="plan.txt", mime="text/plain", data=b"mine",
                 mine=True,
             )  # fmt: skip
+    await _undone()
     assert _files(tmp_path) == []
 
 
@@ -352,6 +404,7 @@ async def test_a_file_whose_transaction_fails_later_leaves_no_bytes(
             )  # fmt: skip
             assert len(_files(tmp_path)) == 1
             raise RuntimeError("what the route did next failed")
+    await _undone()
     assert _files(tmp_path) == []
     # A transaction that commits keeps its bytes, also when the same session is used again.
     async with user_session(sessions, owner) as db:
@@ -359,6 +412,39 @@ async def test_a_file_whose_transaction_fails_later_leaves_no_bytes(
             db, keyring, blobs, owner, name="plan.txt", mime="text/plain", data=b"mine", mine=True
         )
     assert len(_files(tmp_path)) == 1
+
+
+async def _undone() -> None:
+    await asyncio.gather(*documents._UNDOING)  # pyright: ignore[reportPrivateUsage]
+
+
+async def test_rolled_back_bytes_are_deleted_off_the_event_loop(
+    sessions: Sessions, keyring: Keyring, tmp_path: Path
+) -> None:
+    """The rollback runs on the loop's thread, where an S3 delete blocked every request (P21)."""
+    loop_thread = threading.get_ident()
+
+    class Watched(LocalBlobStore):
+        def __init__(self, root: Path) -> None:
+            super().__init__(root)
+            self.deleted_on = list[int]()
+
+        def delete(self, key: str) -> None:
+            self.deleted_on.append(threading.get_ident())
+            super().delete(key)
+
+    blobs = Watched(tmp_path)
+    owner = await create_account(sessions, keyring)
+    with pytest.raises(RuntimeError):
+        async with user_session(sessions, owner) as db:
+            await store_document(
+                db, keyring, blobs, owner, name="plan.txt", mime="text/plain", data=b"mine",
+                mine=True,
+            )  # fmt: skip
+            raise RuntimeError("what the route did next failed")
+    await _undone()
+    assert _files(tmp_path) == [] and len(blobs.deleted_on) == 1
+    assert blobs.deleted_on[0] != loop_thread
 
 
 async def test_chat_lists_and_reads_documents_as_untrusted(

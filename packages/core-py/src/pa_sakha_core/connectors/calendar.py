@@ -111,27 +111,31 @@ async def connect(
 
 
 async def disconnect(
-    session: AsyncSession, keyring: Keyring, google: GoogleCalendar, user_id: UUID
+    sessions: async_sessionmaker[AsyncSession],
+    keyring: Keyring,
+    google: GoogleCalendar,
+    user_id: UUID,
 ) -> bool:
-    """Revoke at Google (best effort: our copy goes either way) and delete everything."""
-    row = await session.scalar(select(Connection).where(Connection.provider == PROVIDER))
-    if row is None:
-        return False
-    vault = await _vault(Sealer(session, keyring, user_id), row)
+    """Delete everything, then revoke at Google (best effort: our copy is gone either way).
+    Google is asked after the deletion commits: asked inside it, up to three calls held a
+    transaction and its connection open, as report 29 D5 found of the sync."""
+    async with user_session(sessions, user_id) as session:
+        row = await session.scalar(select(Connection).where(Connection.provider == PROVIDER))
+        if row is None:
+            return False
+        vault = await _vault(Sealer(session, keyring, user_id), row)
+        channel = (row.channel_id, row.channel_resource_id)
+        # On record for a restore: a backup holds the connection and its cached events, and
+        # its token may still work if the revoking below fails (`erasures.replay_items`).
+        await undone.note(user_id, "connection", row.id)
+        await session.delete(row)  # the events go with it
     try:
-        if row.channel_id and row.channel_resource_id:
+        if channel[0] and channel[1]:
             access = await google.access_token(vault.refresh_token)
-            await google.stop(
-                access, channel_id=row.channel_id, resource_id=row.channel_resource_id
-            )
+            await google.stop(access, channel_id=channel[0], resource_id=channel[1])
         await google.revoke(vault.refresh_token)
     except GoogleError:
-        pass  # revoked or unreachable; the token is deleted below and unreadable after shred
-    # On record for a restore: a backup holds the connection and its cached events, and its
-    # token may still work if the revoking above failed (`erasures.replay_items`).
-    await undone.note(user_id, "connection", row.id)
-    await session.delete(row)  # the events go with it
-    await session.flush()
+        pass  # revoked or unreachable; the token is deleted and unreadable after shred
     return True
 
 
@@ -148,8 +152,8 @@ async def let_go(
     if google is None:
         return
     try:
-        async with asyncio.timeout(LET_GO_WITHIN_S), user_session(sessions, user_id) as db:
-            await disconnect(db, keyring, google, user_id)
+        async with asyncio.timeout(LET_GO_WITHIN_S):
+            await disconnect(sessions, keyring, google, user_id)
     except Exception as exc:
         log.warning("the calendar was not let go of before a deletion: %s", type(exc).__name__)
 
@@ -212,7 +216,7 @@ async def sync(
         if row is None:
             return "missing"
         vault = await _vault(Sealer(session, keyring, user_id), row)
-        started_from = vault.sync_token
+        started_from, grant = vault.sync_token, vault.refresh_token
         connection_id, old_channel = row.id, (row.channel_id, row.channel_resource_id)
         expiring = row.channel_expires_at is None or row.channel_expires_at < now + RENEW_BEFORE
     try:
@@ -261,8 +265,16 @@ async def sync(
             vault = None if row is None else await _vault(sealer, row)
             # None: disconnected while Google was being asked. A sync token that moved: a sync
             # beside this one wrote a newer state meanwhile, which this older answer would put
-            # back (an event changed since, changed back), so it is dropped.
-            if row is not None and vault is not None and vault.sync_token == started_from:
+            # back (an event changed since, changed back), so it is dropped. Another grant:
+            # connected again meanwhile, perhaps to another Google account, whose new vault
+            # starts with no sync token as the first sync's did; the old grant's events are
+            # not the new connection's.
+            if (
+                row is not None
+                and vault is not None
+                and vault.sync_token == started_from
+                and vault.refresh_token == grant
+            ):
                 if start_over:
                     await session.execute(
                         delete(CalendarEvent).where(CalendarEvent.connection_id == row.id)

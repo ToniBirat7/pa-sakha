@@ -27,7 +27,10 @@ only reading the picture of the page would catch that. Invisible text laid over 
 and text hidden under a box that other text is then written on also pass.
 
 A hostile file must not cost more than a readable one: pages, characters per page, drawn
-pixels and seconds per document are all capped, and a file over a cap is kept without text.
+pixels and seconds per document are all capped. A page over a cap is left out, its characters
+counted with the hidden ones, and the other pages are read: one dense or slow page used to
+cost the whole document its text. Each page may take its share of the seconds still left, and
+never less than `PAGE_FLOOR`, so a slow page early on does not leave the rest none.
 """
 # pypdfium2 ships no types: its calls are unknown to the checker in this one module.
 # pyright: reportMissingTypeStubs=false, reportUnknownMemberType=false
@@ -63,6 +66,7 @@ MAX_CHARS = 20_000  # characters on one page; a dense page has under 8,000
 MAX_PER_GLYPH = 8  # characters one drawn glyph may stand for (a ligature or cluster has few)
 MAX_ALONE = 24  # text objects drawn alone per page to settle a doubtful colour
 MAX_SECONDS = 20.0  # for one document
+PAGE_FLOOR = 2.0  # seconds one page may always take, while the document has any left
 # What the child process that reads a PDF may cost (`read_safely`): PDFium decodes a file's
 # own pictures natively, which a hostile file can make cost more than any check here sees.
 READ_SECONDS = 30  # of CPU; the wall clock gets a little more
@@ -101,8 +105,16 @@ class TooLong(ValueError):
 
 
 class Unreadable(ValueError):
-    """The PDF would cost more to read than a document may: too many characters on a page,
-    or too long in the reading."""
+    """The PDF could not be read: its reader failed or cost more than a document may."""
+
+
+class _LeftOut(Exception):
+    """One page costs more to read than a page may: too many characters or text objects, or
+    too long in the reading. It is left out and the others are read."""
+
+    def __init__(self, chars: int) -> None:
+        super().__init__(chars)
+        self.chars = chars
 
 
 @dataclass(frozen=True)
@@ -326,9 +338,11 @@ def _read(
 
 
 def _page(page: pdfium.PdfPage, deadline: float) -> tuple[str, int]:
+    count = 0
+
     def in_time() -> None:
         if time.monotonic() > deadline:
-            raise Unreadable("the document takes too long to read")
+            raise _LeftOut(count)
 
     textpage = page.get_textpage()
     try:
@@ -336,7 +350,7 @@ def _page(page: pdfium.PdfPage, deadline: float) -> tuple[str, int]:
         if count == 0:
             return "", 0
         if count > MAX_CHARS:
-            raise Unreadable("too many characters on one page")
+            raise _LeftOut(count)
         width, height = page.get_size()
         if min(width, height) < MIN_POINTS:
             return "", count  # a page too small to show anything
@@ -356,7 +370,7 @@ def _page(page: pdfium.PdfPage, deadline: float) -> tuple[str, int]:
     for found in _text_objects(page):
         objects.append(found)
         if len(objects) > MAX_CHARS:
-            raise Unreadable("too many text objects on one page")
+            raise _LeftOut(count)
         raw.FPDFTextObj_SetTextRenderMode(found[0], raw.FPDF_TEXTRENDERMODE_INVISIBLE)
     behind = _draw(page, scale)  # the same page without its text
     # Glyphs that are drawn but named by no character (Chromium names a cluster on its first
@@ -527,18 +541,28 @@ def _page(page: pdfium.PdfPage, deadline: float) -> tuple[str, int]:
 
 
 def read(data: bytes, max_pages: int) -> list[tuple[str, int]]:
-    """Each page's visible text, and how many hidden characters were left out of it."""
+    """Each page's visible text, and how many characters were left out of it: hidden, or the
+    whole page's when it costs more than a page may. Pages left when the document's seconds
+    are spent come back empty."""
     with _LOCK:
         deadline = time.monotonic() + MAX_SECONDS
         document = pdfium.PdfDocument(data)
         try:
-            if len(document) > max_pages:
+            total = len(document)
+            if total > max_pages:
                 raise TooLong
             pages = list[tuple[str, int]]()
-            for index in range(len(document)):
+            for index in range(total):
+                now = time.monotonic()
+                if now >= deadline:
+                    pages.append(("", 0))
+                    continue
+                share = max(PAGE_FLOOR, (deadline - now) / (total - index))
                 page = document[index]
                 try:
-                    pages.append(_page(page, deadline))
+                    pages.append(_page(page, min(deadline, now + share)))
+                except _LeftOut as left_out:
+                    pages.append(("", left_out.chars))
                 finally:
                     page.close()
             return pages

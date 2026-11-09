@@ -1398,6 +1398,7 @@ def test_an_apostrophe_is_not_a_quote(text: str) -> None:
     assert not planted(text)
 
 
+@pytest.mark.real_clock  # the audit row's age is the database's, set against the app's clock
 async def test_a_fact_a_turn_stored_about_i_is_not_stored_again_from_the_stretch(
     sessions: Sessions, keyring: Keyring
 ) -> None:

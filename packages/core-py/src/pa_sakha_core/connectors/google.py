@@ -166,11 +166,14 @@ class HttpGoogleCalendar:
 
     async def changes(self, access_token: str, *, sync_token: str | None, since: datetime) -> Delta:
         # The same parameters on every request, as incremental sync requires.
-        base: dict[str, str] = {"singleEvents": "true", "maxResults": "250"}
+        base: dict[str, str] = {"singleEvents": "true", "maxResults": PAGE_SIZE}
         if sync_token:
-            base["syncToken"] = sync_token
+            base["syncToken"] = sync_token  # timeMin and timeMax are refused beside it
         else:
-            base["timeMin"] = since.astimezone(UTC).isoformat().replace("+00:00", "Z")
+            # A full sync reads a bounded window: with no end, a series that never ends was
+            # expanded into instances past the page cap, and every sync after failed.
+            base["timeMin"] = _rfc3339(since)
+            base["timeMax"] = _rfc3339(since + FULL_SYNC_SPAN)
         events: list[GoogleEvent] = []
         page: str | None = None
         for _ in range(MAX_PAGES):
@@ -230,3 +233,14 @@ CHANNEL_LIFETIME = timedelta(days=7)  # we ask for a week and renew a day ahead
 # One read of changes follows at most this many pages of 250 events. A calendar that
 # answers with more is not synced, where it used to be read for as long as it kept answering.
 MAX_PAGES = 40
+# Google's largest page (events.list, checked 2026-11-09:
+# https://developers.google.com/workspace/calendar/api/v3/reference/events/list), so the
+# cap is 100,000 instances and a full sync takes as few requests as it can.
+PAGE_SIZE = "2500"
+# How far a full sync reads ahead; the sync guide allows a full sync limited to a date range
+# (https://developers.google.com/workspace/calendar/api/guides/sync, checked 2026-11-09).
+FULL_SYNC_SPAN = timedelta(days=400)
+
+
+def _rfc3339(at: datetime) -> str:
+    return at.astimezone(UTC).isoformat().replace("+00:00", "Z")

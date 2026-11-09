@@ -19,6 +19,7 @@ and images wait for the vision tier the documents suite (S16) will choose.
 
 import asyncio
 import hashlib
+import logging
 import shutil
 import threading
 from collections.abc import Generator
@@ -339,17 +340,31 @@ async def store_document(
     )  # fmt: skip
 
 
+log = logging.getLogger(__name__)
+# Deletions of rolled-back bytes still under way, held so none is collected unfinished.
+_UNDOING = set[asyncio.Future[None]]()
+
+
 def _removed_unless_committed(session: AsyncSession, blobs: BlobStore, key: str) -> None:
     """Bytes just written are deleted again when the transaction that is to name them is
     rolled back, whatever fails and wherever: the row's own insert, what the caller does
-    next, or the commit (report 29, L5). No row names them then, so nothing else would."""
+    next, or the commit (report 29, L5). No row names them then, so nothing else would.
+    The rollback runs on the event loop's thread, and an S3 delete blocks: it goes to a
+    worker thread, and one that fails is left to the blob sweep (P21)."""
     pending = True
 
     def undo(_: object, ended: SessionTransaction) -> None:
         nonlocal pending
         if pending and ended.parent is None:  # the whole transaction, not a savepoint in it
             pending = False
-            blobs.delete(key)
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:  # a session used without a loop
+                blobs.delete(key)
+                return
+            deleting = loop.run_in_executor(None, blobs.delete, key)
+            _UNDOING.add(deleting)
+            deleting.add_done_callback(_undone)
 
     def keep(_: object) -> None:
         nonlocal pending
@@ -357,6 +372,12 @@ def _removed_unless_committed(session: AsyncSession, blobs: BlobStore, key: str)
 
     event.listen(session.sync_session, "after_soft_rollback", undo)
     event.listen(session.sync_session, "after_commit", keep)
+
+
+def _undone(deleting: asyncio.Future[None]) -> None:
+    _UNDOING.discard(deleting)
+    if not deleting.cancelled() and (error := deleting.exception()) is not None:
+        log.warning("rolled-back bytes were not deleted: %s", type(error).__name__)
 
 
 async def _record(

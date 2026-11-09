@@ -251,7 +251,10 @@ class LlmRuntime:
                 ctx: RunContext[Any], /, *, request_context: Any, response: ModelResponse
             ) -> ModelResponse:
                 del ctx
-                call = self._meter(tier, chain, response)
+                # The endpoint that answered, as its key pool noted it: free and paid Gemini
+                # report one model name, and the name alone metered paid answers as free.
+                answered = next((a.endpoint for a in reversed(attempts) if a.status == 200), None)
+                call = self._meter(tier, chain, response, answered)
                 asked = [m for m in request_context.messages if isinstance(m, ModelRequest)]
                 if asked and asked[-1].instructions:
                     said = prompt_hash(asked[-1].instructions, *also)
@@ -395,9 +398,19 @@ class LlmRuntime:
         caps = [c for n in chain if (c := self.registry.endpoints[n].max_input_tokens)]
         return min(caps) if caps else None
 
-    def _meter(self, tier: Tier, chain: list[str], response: ModelResponse) -> MeteredCall:
+    def _meter(
+        self, tier: Tier, chain: list[str], response: ModelResponse, answered: str | None = None
+    ) -> MeteredCall:
         usage = response.usage
-        found = self.registry.endpoint_for_model(response.model_name or "", among=chain)
+        endpoints = self.registry.endpoints
+        found = next(
+            (
+                (n, endpoints[n])
+                for n in chain
+                if answered == f"{endpoints[n].provider}:{endpoints[n].model}"
+            ),
+            None,
+        ) or self.registry.endpoint_for_model(response.model_name or "", among=chain)
         if found is None:
             # Never make an unknown model free: keep the library's price and flag it.
             log.warning(

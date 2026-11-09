@@ -248,6 +248,30 @@ async def test_runs_are_metered_at_registry_prices(sessions: Sessions, keyring: 
     assert prompt_hash("a", "bc") != prompt_hash("ab", "c") != prompt_hash("abc")
 
 
+def test_a_paid_answer_is_metered_at_the_paid_price(sessions: Sessions) -> None:
+    """Free and paid Gemini report one model name; by the name alone a paid answer went in
+    the ledger at the free price, and no cap ever saw the money (L1)."""
+    from pathlib import Path
+
+    from pydantic_ai.usage import RequestUsage
+
+    from pa_sakha_core.llm import registry as module
+
+    free = load_registry(Path(module.__file__).with_name("models.free.toml"))
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(free, settings, _builder()), sessions)
+    chain = list(free.tiers["fast"].chain)
+    paid = free.endpoints["paid_flash_lite"]
+    response = ModelResponse(
+        [], model_name=paid.model, usage=RequestUsage(input_tokens=1000, output_tokens=100)
+    )
+    by_name = runtime._meter("fast", chain, response)  # pyright: ignore[reportPrivateUsage]
+    assert by_name.endpoint == "flash_lite" and by_name.cost_usd == 0
+    answered = f"{paid.provider}:{paid.model}"
+    call = runtime._meter("fast", chain, response, answered)  # pyright: ignore[reportPrivateUsage]
+    assert call.endpoint == "paid_flash_lite" and call.cost_usd > 0 and call.fallback
+
+
 async def test_an_answer_outlives_a_ledger_that_cannot_be_written(
     sessions: Sessions, keyring: Keyring, monkeypatch: pytest.MonkeyPatch
 ) -> None:

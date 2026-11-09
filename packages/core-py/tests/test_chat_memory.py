@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid7
 
+import pytest
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart, ToolReturnPart
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
@@ -220,6 +221,7 @@ async def test_a_stretch_of_talk_keeps_what_was_said_in_passing_and_acts_on_noth
         assert await db.scalar(select(func.count()).select_from(Fact)) == 1
 
 
+@pytest.mark.real_clock  # the message's age is the database's, set against the app's clock
 async def test_a_message_whose_turn_has_not_answered_waits_for_the_next_stretch(
     sessions: Sessions, keyring: Keyring
 ) -> None:

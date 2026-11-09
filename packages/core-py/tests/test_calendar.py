@@ -248,8 +248,7 @@ async def test_a_calendar_disconnected_during_a_sync_leaves_no_channel_open(
     user = await _connected(sessions, keyring, google)
 
     async def gone() -> None:
-        async with user_session(sessions, user) as db:
-            assert await disconnect(db, keyring, google, user)
+        assert await disconnect(sessions, keyring, google, user)
 
     google.meanwhile = gone
     assert await sync(sessions, keyring, google, user, webhook=HOOK, now=NOW) == "missing"
@@ -278,6 +277,30 @@ async def test_an_older_answer_never_puts_back_what_a_sync_beside_it_wrote(
     assert await sync(sessions, keyring, google, user, webhook=HOOK, now=NOW) == "synced"
     assert await _today(sessions, keyring, user) == ["09:15-09:45 Standup moved"]
     assert google.stopped == google.watched  # its channel was not kept either
+
+
+async def test_a_first_sync_never_writes_an_old_grant_into_a_new_connection(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """Connected again while the first sync still ran: the new vault has no sync token, as
+    the first sync started with, so only the grant tells the two apart (C6)."""
+    google = _Watched(sessions)
+    google.put(_event("standup", "Standup with Ram", _at(9), _at(9, 30)))
+    user = await _connected(sessions, keyring, google)
+
+    async def again() -> None:
+        google.meanwhile = None
+        tokens = await google.exchange(code=google.issue_code(), redirect_uri="x")
+        assert tokens.refresh_token
+        async with user_session(sessions, user) as db:
+            await connect(db, keyring, user, tokens.refresh_token)
+
+    google.meanwhile = again
+    assert await sync(sessions, keyring, google, user, webhook=HOOK, now=NOW) == "synced"
+    assert await _today(sessions, keyring, user) == []
+    assert google.stopped == google.watched  # its channel was not kept either
+    vault = await _vault(sessions, keyring, user)
+    assert vault.sync_token is None and vault.channel_token is None
 
 
 async def test_connecting_again_opens_a_new_push_channel(
@@ -313,13 +336,12 @@ async def test_disconnecting_revokes_and_deletes_everything(
     google = _day()
     user = await _connected(sessions, keyring, google)
     await sync(sessions, keyring, google, user, webhook=HOOK, now=NOW)
-    async with user_session(sessions, user) as db:
-        assert await disconnect(db, keyring, google, user)
+    assert await disconnect(sessions, keyring, google, user)
     assert len(google.revoked) == 1 and google.stopped == google.watched
     async with user_session(sessions, user) as db:
         assert await db.scalar(select(func.count()).select_from(CalendarEvent)) == 0
         assert await db.scalar(select(func.count()).select_from(Connection)) == 0
-        assert not await disconnect(db, keyring, google, user)
+    assert not await disconnect(sessions, keyring, google, user)
 
 
 async def test_the_morning_plan_shows_the_day_without_a_model(
@@ -508,6 +530,22 @@ async def test_changes_follow_pages_and_keep_the_same_parameters() -> None:
     first, second = seen.requests[0][2], seen.requests[1][2]
     assert first["syncToken"] == second["syncToken"] == ["s-old"] and "timeMin" not in first
     assert first["singleEvents"] == second["singleEvents"] == ["true"]
+    assert "timeMax" not in first  # Google refuses a time window beside a sync token
+
+
+async def test_a_full_sync_reads_a_bounded_window() -> None:
+    """With no end, a series that never ends was expanded past the page cap and every sync
+    after failed (C3)."""
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        del request
+        return httpx2.Response(200, json={"items": [], "nextSyncToken": "s1"})
+
+    google, seen = _google(handler)
+    await google.changes("access", sync_token=None, since=NOW)
+    sent = seen.requests[0][2]
+    assert sent["timeMin"] == ["2026-09-28T02:00:00Z"]
+    assert sent["timeMax"] == ["2027-11-02T02:00:00Z"] and sent["maxResults"] == ["2500"]
 
 
 async def test_a_calendar_that_never_stops_paging_is_not_read_for_ever() -> None:

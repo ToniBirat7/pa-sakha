@@ -98,8 +98,10 @@ class RecordingRuntime(LlmRuntime):
         self.answers: list[tuple[str, int | None]] = []
         self.reasons: list[str] = []  # each plan's reasons as the model wrote them
 
-    def _meter(self, tier: Tier, chain: list[str], response: ModelResponse) -> MeteredCall:
-        call = super()._meter(tier, chain, response)
+    def _meter(
+        self, tier: Tier, chain: list[str], response: ModelResponse, answered: str | None = None
+    ) -> MeteredCall:
+        call = super()._meter(tier, chain, response, answered)
         for part in response.parts:
             picked = (
                 part.args_as_dict().get("priorities") if isinstance(part, ToolCallPart) else None

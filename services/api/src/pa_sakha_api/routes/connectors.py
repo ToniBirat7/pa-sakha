@@ -295,9 +295,8 @@ async def finish_handoff(
 async def disconnect_google(
     principal: AdultPrincipalDep, google: GoogleDep, sessions: SessionsDep, keyring: KeyringDep
 ) -> None:
-    async with user_session(sessions, principal.user_id) as db:
-        if not await disconnect(db, keyring, google, principal.user_id):
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "Google Calendar is not connected")
+    if not await disconnect(sessions, keyring, google, principal.user_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Google Calendar is not connected")
 
 
 @router.get("/v1/calendar/today")
