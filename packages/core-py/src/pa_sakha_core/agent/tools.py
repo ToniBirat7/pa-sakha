@@ -886,8 +886,8 @@ def user_tools(
              untrusted_output=True),
         # The query leaves to a search provider (A-100) and what comes back is anyone's words.
         Tool("research", "Search the web for the world now: news, dates of events, prices, "
-             "places, how something is done. Up to three a turn, never for what the user "
-             "told you.", "read", frozenset({"none"}), Research, do_research,
+             "places, how something is done, people by name. Up to three a turn.", "read",
+             frozenset({"none"}), Research, do_research,
              untrusted_output=True, check=research_check),
         # An address the user gave: the page is fetched (public addresses only) and read as
         # anyone's words; nothing of the user's goes with the request.
