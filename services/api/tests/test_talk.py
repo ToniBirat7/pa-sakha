@@ -889,3 +889,41 @@ async def test_talk_ends_when_its_person_is_restricted_after_it_opened(
                 kinds.append((await got(socket))["type"])
         assert socket.close_code == 4403
     assert "thinking" not in kinds  # the brain took no turn
+
+
+async def test_leaving_talk_logs_no_warning(api: Api, caplog: pytest.LogCaptureFixture) -> None:
+    """Google's session ends with a normal close (1000) when the person leaves Talk: that is
+    the person leaving, not a front that failed, and was logged as a warning on every exit
+    (the founder's test, 2026-11-09), which the hourly health read counts."""
+    assert api.app is not None
+    headers = await api.adult("user_talk_leaves")
+    caplog.set_level(logging.INFO, logger="pa_sakha_api.routes.talk")
+
+    class Closing(FakeLive):
+        async def receive(self) -> AsyncIterator[Any]:
+            async for message in super().receive():
+                yield message
+            if self.closed:
+                raise RuntimeError("1000 None.")
+
+    @asynccontextmanager
+    async def open_front(
+        key: str, model: str, voice: str, system: str, handle: str | None = None
+    ) -> AsyncGenerator[FakeLive]:
+        del key, model, voice, handle
+        live = Closing(system)
+        try:
+            yield live
+        finally:
+            await live.close()
+
+    api.app.state.fronts = [
+        ("gemini_live", api.app.state.runtime.registry.fronts["gemini_live"], ["a key"])
+    ]
+    api.app.state.open_front = open_front
+    async with serving(api.app) as port:
+        socket = await opened(port, headers)
+        await socket.close()
+        await ended_talks(api.app)
+    ended = [r for r in caplog.records if "the live front ended" in r.getMessage()]
+    assert all(r.levelno < logging.WARNING for r in ended)

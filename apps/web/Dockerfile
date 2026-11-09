@@ -5,6 +5,9 @@ FROM node:26.10.0-slim AS build
 RUN npm install --global pnpm@12.6.0
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+# pnpm reads every patch in patchedDependencies before it installs, even for a package
+# the filter leaves out (expo-audio is the phone's).
+COPY patches patches
 COPY apps/web/package.json apps/web/
 COPY packages/ts-core/package.json packages/ts-core/
 COPY packages/ui/package.json packages/ui/

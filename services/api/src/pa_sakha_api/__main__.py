@@ -65,6 +65,17 @@ def log_config() -> dict[str, Any]:
     return config
 
 
+def refused_host(auth_mode: str, host: str, *, contained: bool) -> str | None:
+    """Why the API may not listen on `host`, or None. Dev sign-in takes any "dev:<subject>"
+    token, so whoever reaches the port is whoever they say: it listens only where nobody else
+    can reach it, on loopback, a Tailscale address, or (`contained`) inside the
+    production-shaped stack's own network, where only its web proxy reaches it and the proxy is
+    published on the host's loopback alone (`infra/compose.stack.yml`)."""
+    if auth_mode != "dev" or contained or only_this_machine_or_tailnet(host):
+        return None
+    return f"dev sign-in listens on loopback or a Tailscale address, not {host}"
+
+
 def main() -> None:
     configure_logging()
     parser = argparse.ArgumentParser(prog="python -m pa_sakha_api")
@@ -79,11 +90,11 @@ def main() -> None:
     # one still going is cut and answered late by the sweep (ADR 0030); an idle process stops
     # at once.
     parser.add_argument("--graceful-timeout", type=int, default=GRACEFUL_S)
+    # Only the production-shaped stack passes it: see `refused_host`.
+    parser.add_argument("--contained", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
-    # Dev sign-in takes any "dev:<subject>" token, so whoever reaches the port is whoever they
-    # say: it listens only where nobody else can reach it.
-    if Settings().auth_mode == "dev" and not only_this_machine_or_tailnet(args.host):
-        parser.error(f"dev sign-in listens on loopback or a Tailscale address, not {args.host}")
+    if why := refused_host(Settings().auth_mode, args.host, contained=args.contained):
+        parser.error(why)
     uvicorn.run(
         "pa_sakha_api.app:create_app",
         factory=True,

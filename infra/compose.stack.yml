@@ -41,6 +41,9 @@ services:
 
   api:
     <<: *app
+    # Dev sign-in on 0.0.0.0 inside this network: no port of the API's is published, and the
+    # web proxy that reaches it is published on the host's loopback alone.
+    command: ["python", "-m", "pa_sakha_api", "--host", "0.0.0.0", "--port", "8000", "--contained"]
     stop_grace_period: 120s  # the API drains for up to 80 s, then waits 25 s on turns
     depends_on:
       migrate:

@@ -14,10 +14,11 @@ docker build -q -f apps/web/Dockerfile -t pa-sakha-web . >/dev/null
 PA_SAKHA_LOCAL_ROOT_KEY=$(python3 -c "import base64, os; print(base64.b64encode(os.urandom(32)).decode())")
 PA_SAKHA_COOKIE_SECRET=$(python3 -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())")
 export PA_SAKHA_LOCAL_ROOT_KEY PA_SAKHA_COOKIE_SECRET
-"${compose[@]}" up -d
+fail() { echo "FAIL: $*" >&2; "${compose[@]}" logs --tail 50 >&2; exit 1; }
+# A container that will not start says why before the trap takes the stack down.
+"${compose[@]}" up -d || fail "the stack did not start"
 
 web=http://localhost:8080
-fail() { echo "FAIL: $*" >&2; "${compose[@]}" logs --tail 50 >&2; exit 1; }
 for _ in $(seq 1 180); do  # migrations, then the API's health check, then the web proxy
   curl -fs -o /dev/null "$web/" && break  # quiet: the first tries fail until the proxy is up
   sleep 1
@@ -36,7 +37,10 @@ curl -fsS -b "$jar" "$web/v1/me" | grep -q '"adult_confirmed":false' || fail "se
 csrf=(-H "X-Pa-Sakha-Csrf: 1" -H "content-type: application/json")
 [ "$(curl -s -o /dev/null -w '%{http_code}' -b "$jar" -X POST "$web/v1/me/adult-confirmation")" = 403 ] \
   || fail "a change without the CSRF header must be refused"
-curl -fsS -b "$jar" "${csrf[@]}" -X POST "$web/v1/me/adult-confirmation" || fail "18+"
+# 18+ and the notice of who reads what, accepted together (ADR 0039), at the server's version.
+notice=$(sed -n 's/^NOTICE_VERSION = \([0-9]*\)$/\1/p' packages/core-py/src/pa_sakha_core/db/accounts.py)
+curl -fsS -b "$jar" "${csrf[@]}" -X POST "$web/v1/me/adult-confirmation" \
+  -d "{\"notice_version\":$notice}" || fail "18+"
 curl -fsS -b "$jar" "${csrf[@]}" -X POST "$web/v1/onboarding" \
   -d '{"timezone":"Asia/Kathmandu","answers":{"name":"Smoke"}}' | grep -q '"crisis":false' \
   || fail "onboarding"

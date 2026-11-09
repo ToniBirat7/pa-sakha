@@ -329,12 +329,15 @@ class Talk:
                 except Exception as exc:  # a session Google ended or refused: open another
                     # The status code only, never the message: it tells a refused key (403)
                     # from a busy model (429) or a dropped socket (1011) with no content.
-                    log.warning(
+                    # The person leaving closes Google's session too (1000, a normal close):
+                    # that is no failure, and a warning on every exit hid the ones that are.
+                    gone = self._gone.is_set()
+                    (log.info if gone else log.warning)(
                         "the live front ended: %s %s",
                         type(exc).__name__,
                         getattr(exc, "code", None) or "",
                     )
-                    if self._gone.is_set():
+                    if gone:
                         break
                     if not opened and resuming:
                         self._handle = None  # it could not be taken up: a fresh one, at once
