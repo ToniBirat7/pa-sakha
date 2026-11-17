@@ -26,7 +26,7 @@ import {
   TextInput,
   View,
 } from 'react-native'
-import { ApprovalCard, Button, QuestionCard } from './components'
+import { ApprovalCard, Button, FactRow, QuestionCard } from './components'
 import { Icon } from './Icon'
 import type { Session } from './session'
 import { useTheme } from './theme'
@@ -57,6 +57,9 @@ export type ChatSession = Pick<
   pick?: () => Promise<DeviceFile | null>
   keep?: (file: DeviceFile, mine: boolean) => Promise<Schemas['StoredOut']>
   keepLink?: (url: string) => Promise<Schemas['StoredOut']>
+  deleteFact?: (factId: string) => Promise<void>
+  correct?: (factId: string, value: string) => Promise<void>
+  why?: (factId: string) => Promise<Schemas['WhyView']>
 }
 
 type ReportReason = Schemas['ReportIn']['reason']
@@ -71,6 +74,27 @@ function useInFront(): boolean {
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+function citationToFact(c: Schemas['CitationOut']): Schemas['FactView'] {
+  return {
+    id: c.fact_id,
+    subject: c.subject,
+    predicate: c.predicate,
+    value: c.value,
+    attribution: 'you',
+    confidence: 1,
+    domain: 'general',
+    kind: 'biographical',
+    object: null,
+    recorded_at: new Date().toISOString(),
+    sensitivity: 'low',
+    sources: [],
+    status: 'active',
+    trust: 'user_direct',
+    valid_from: null,
+    valid_to: null,
+  }
+}
 
 function dayDividerText(isoString: string): string {
   const d = new Date(isoString)
@@ -128,6 +152,10 @@ export function Chat({
   const [reportStatus, setReportStatus] = useState('')
   const [disclosure, setDisclosure] = useState('')
   const [citations, setCitations] = useState<Schemas['CitationOut'][]>([])
+  const [sourcesFor, setSourcesFor] = useState<{
+    messageId: string
+    citations: Schemas['CitationOut'][]
+  } | null>(null)
   const [todaySummary, setTodaySummary] = useState('')
   const [todayOpenCount, setTodayOpenCount] = useState(0)
   const [showTimeId, setShowTimeId] = useState<string | null>(null)
@@ -444,6 +472,66 @@ export function Chat({
     }
   }
 
+  const handleDeleteCitation = async (factId: string) => {
+    try {
+      if (session.deleteFact) {
+        await session.deleteFact(factId)
+      }
+      setSourcesFor((current) => {
+        if (!current) return null
+        const next = current.citations.filter((c) => c.fact_id !== factId)
+        return next.length > 0 ? { ...current, citations: next } : null
+      })
+      setMessages((current) =>
+        current.map((msg) =>
+          msg.id === sourcesFor?.messageId
+            ? {
+                ...msg,
+                citations: msg.citations.filter((c) => c.fact_id !== factId),
+              }
+            : msg,
+        ),
+      )
+      setCitations((current) => current.filter((c) => c.fact_id !== factId))
+    } catch (e) {
+      setError(message(e))
+    }
+  }
+
+  const handleCorrectCitation = async (factId: string, value: string) => {
+    try {
+      if (session.correct) {
+        await session.correct(factId, value)
+      }
+      setSourcesFor((current) => {
+        if (!current) return null
+        return {
+          ...current,
+          citations: current.citations.map((c) =>
+            c.fact_id === factId ? { ...c, value } : c,
+          ),
+        }
+      })
+      setMessages((current) =>
+        current.map((msg) =>
+          msg.id === sourcesFor?.messageId
+            ? {
+                ...msg,
+                citations: msg.citations.map((c) =>
+                  c.fact_id === factId ? { ...c, value } : c,
+                ),
+              }
+            : msg,
+        ),
+      )
+      setCitations((current) =>
+        current.map((c) => (c.fact_id === factId ? { ...c, value } : c)),
+      )
+    } catch (e) {
+      setError(message(e))
+    }
+  }
+
   const copyReply = (replyText: string) => {
     Clipboard.setString(replyText)
     setReportStatus('Copied to clipboard.')
@@ -729,15 +817,6 @@ export function Chat({
                     </Text>
                   ) : null}
 
-                  {m === last && shownCitations.length ? (
-                    <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
-                      From what you told me:{' '}
-                      {shownCitations
-                        .map((c) => `${c.subject} ${c.predicate} ${c.value}`)
-                        .join('; ')}
-                    </Text>
-                  ) : null}
-
                   {/* 3.2 Action row: small icon buttons under latest reply only, or on long press */}
                   {(() => {
                     const lastReply = [...messages]
@@ -746,6 +825,12 @@ export function Chat({
                     const isLatestReply = m.id === lastReply?.id
                     const showActions = isLatestReply || showActionsId === m.id
                     if (!showActions) return null
+                    const msgCites =
+                      m.citations && m.citations.length > 0
+                        ? m.citations
+                        : m === last
+                          ? citations
+                          : []
                     return (
                       <View
                         style={{
@@ -816,6 +901,25 @@ export function Chat({
                             <Icon name="flag" size={16} color={color.textMuted} />
                           </Pressable>
                         )}
+
+                        {msgCites.length > 0 ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="Sources"
+                            onPress={() =>
+                              setSourcesFor({ messageId: m.id, citations: msgCites })
+                            }
+                            hitSlop={8}
+                            style={{
+                              padding: space.xs,
+                              borderRadius: radius.sm,
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            <Icon name="book-open" size={16} color={color.textMuted} />
+                          </Pressable>
+                        ) : null}
                       </View>
                     )
                   })()}
@@ -999,6 +1103,64 @@ export function Chat({
               />
             </View>
           </ScrollView>
+        </View>
+      </Modal>
+
+      {/* Sources Bottom Sheet (A32) */}
+      <Modal
+        visible={sourcesFor !== null}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setSourcesFor(null)}
+      >
+        <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#0008' }}>
+          <View
+            style={{
+              backgroundColor: color.surface,
+              borderTopLeftRadius: radius.lg,
+              borderTopRightRadius: radius.lg,
+              padding: space.lg,
+              maxHeight: '80%',
+              gap: space.md,
+            }}
+          >
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
+              <Text
+                accessibilityRole="header"
+                style={{ color: color.text, fontSize: font.size.lg, fontWeight: '700' }}
+              >
+                What Sakha used
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close sources"
+                onPress={() => setSourcesFor(null)}
+                hitSlop={8}
+                style={{ padding: space.xs }}
+              >
+                <Icon name="x" size={20} color={color.textMuted} />
+              </Pressable>
+            </View>
+            <ScrollView style={{ maxHeight: 360 }}>
+              {sourcesFor?.citations.map((c) => (
+                <FactRow
+                  key={c.fact_id}
+                  fact={citationToFact(c)}
+                  onWhy={() => {
+                    if (session.why) void session.why(c.fact_id).catch(() => {})
+                  }}
+                  onCorrect={(newValue) => void handleCorrectCitation(c.fact_id, newValue)}
+                  onDelete={() => void handleDeleteCitation(c.fact_id)}
+                />
+              ))}
+            </ScrollView>
+          </View>
         </View>
       </Modal>
 

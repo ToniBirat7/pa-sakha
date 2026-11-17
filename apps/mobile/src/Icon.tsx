@@ -13,6 +13,7 @@ export type IconName =
   | 'search'
   | 'message'
   | 'book'
+  | 'book-open'
   | 'file'
   | 'link'
   | 'settings'
@@ -73,6 +74,20 @@ const ICONS: Record<IconName, IconRenderer> = {
       />
       <Path d="M6 6h10" stroke={stroke} strokeWidth={sw} />
       <Path d="M6 10h10" stroke={stroke} strokeWidth={sw} />
+    </>
+  ),
+  'book-open': (stroke, sw) => (
+    <>
+      <Path
+        d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"
+        stroke={stroke}
+        strokeWidth={sw}
+      />
+      <Path
+        d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"
+        stroke={stroke}
+        strokeWidth={sw}
+      />
     </>
   ),
   file: (stroke, sw) => (
